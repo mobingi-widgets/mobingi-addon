@@ -35,11 +35,11 @@ app.on('window-all-closed', () => {});
     const icon = (app2) => { const f = path.join(ROOT, '..', app2, 'assets', 'icon.png'); return fs.existsSync(f) ? f : null; };
     const small = (f) => (f ? `data:image/png;base64,${nativeImage.createFromPath(f).resize({ width: 64, height: 64, quality: 'best' }).toPNG().toString('base64')}` : undefined);
     const scannerIcon = icon('mangho-scanner');
-    rel.publish('mangho-scanner', '1.17.0', { main: QUIET, electron: process.versions.electron, iconFile: scannerIcon && fs.readFileSync(scannerIcon), icon: small(scannerIcon) });
-    rel.publish('homework-helper', '1.0.0', { main: QUIET, electron: process.versions.electron, icon: small(icon('homework-helper')) });
+    rel.publish('mangho-scanner', '1.18.0', { main: QUIET, electron: process.versions.electron, iconFile: scannerIcon && fs.readFileSync(scannerIcon), icon: small(scannerIcon) });
+    rel.publish('homework-helper', '1.1.0', { main: QUIET, electron: process.versions.electron, icon: small(icon('homework-helper')) });
     const DATA = path.join(tmp, 'data');
     fs.mkdirSync(DATA, { recursive: true });
-    fs.writeFileSync(path.join(DATA, 'host.json'), JSON.stringify({ notice: 1 }));
+    fs.writeFileSync(path.join(DATA, 'host.json'), JSON.stringify({ notice: 2 }));
     Object.assign(process.env, {
       MOBINGI_ADDON_DATA: DATA, MOBINGI_ADDON_IMPL: 'feed', MOBINGI_ADDON_FEED_BASE: server.base, MOBINGI_ADDON_PUBKEY: key.publicKey,
       MOBINGI_ADDON_FAKE_GAME: '100,100,1280,720', MOBINGI_ADDON_APPDATA: path.join(tmp, 'appdata-electron'), MOBINGI_ADDON_DELAY: '0',
@@ -60,7 +60,7 @@ app.on('window-all-closed', () => {});
     // 자동 실행 available (this copy is a developer's: "개발 버전입니다", greyed)
     const items = host.menuItems().map((it) => {
       if (it.type === 'line') {
-        return { type: 'line', label: '업데이트', value: 'v1.0.0 최신', tip: '1분 전 확인', actions: [{ id: 'upd-check', text: '↻', label: '업데이트 확인' }],
+        return { type: 'line', label: '업데이트', value: `v${require(path.join(ROOT, 'package.json')).version} 최신`, tip: '1분 전 확인', actions: [{ id: 'upd-check', text: '↻', label: '업데이트 확인' }],
           toggle: { id: 'upd-auto', label: '자동', long: '자동 업데이트 확인', on: true }, toggles: [{ id: 'upd-beta', label: '베타', long: '베타 받기', on: false }] };
       }
       if (it.type === 'bar') return { ...it, buttons: it.buttons.map((b) => (b.id === 'autostart' ? { ...b, disabled: false, on: false, tip: '부팅 시 자동 실행: 아니오 · 누르면 네' } : b)) };
