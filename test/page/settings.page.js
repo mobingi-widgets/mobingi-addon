@@ -191,6 +191,13 @@ app.whenReady().then(async () => {
     const bt = await js(`(() => { const c = card({ ...${JSON.stringify(host.list().apps[1])}, version: '9.0.0-beta.1', beta: true });
       const b = c.querySelector('.betatag'); return b ? [b.textContent, b.title, b.previousElementSibling.className] : null; })()`);
     t.check('a beta in the list: "베타" after its version, its tooltip says why it shows', !!bt && bt[0] === '베타' && /베타 받기/.test(bt[1]) && /ver|upd/.test(bt[2]), JSON.stringify(bt));
+    // an early-access app (list() early): "얼리 액세스" after its version - and after 베타 when both
+    const ea = await js(`(() => { const base = ${JSON.stringify(host.list().apps[1])};
+      const tag = (c) => { const e = c.querySelector('.earlytag'); return e ? [e.textContent, e.title, e.previousElementSibling.className] : null; };
+      return [tag(card({ ...base, early: true })), tag(card({ ...base, version: '9.0.0-beta.1', beta: true, early: true })), tag(card({ ...base, early: false }))]; })()`);
+    t.check('an early app: "얼리 액세스" after its version, its tooltip; with 베타 after 베타; none when not early',
+      !!ea[0] && ea[0][0] === '얼리 액세스' && ea[0][1] === '다듬는 중인 앱 — 기능 · 화면이 자주 바뀔 수 있음' && /ver|upd/.test(ea[0][2])
+        && !!ea[1] && ea[1][2] === 'betatag' && ea[2] === null, JSON.stringify(ea));
 
     // the sections fold (kept for the next time)
     await js("document.querySelector('.sec[data-sec=\"available\"]').click()");

@@ -76,6 +76,12 @@ function card(a) {
     b.title = '정식 전 시험판 — ☰ 메뉴의 베타 받기가 켜져 있어 보입니다';
     l1.append(b);
   }
+  // an early-access app (☰ 얼리 액세스 앱 체험하기): a small sky-blue 얼리 액세스 after the version (and 베타)
+  if (a.early) {
+    const e = el('span', 'earlytag', '얼리 액세스');
+    e.title = '다듬는 중인 앱 — 기능 · 화면이 자주 바뀔 수 있음';
+    l1.append(e);
+  }
   const l2 = el('div', 'l2', a.summary || '');
   l2.title = a.summary || '';
   const l3 = el('div', 'l3');
