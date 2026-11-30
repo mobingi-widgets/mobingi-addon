@@ -1,6 +1,6 @@
-// 이용 안내 2판 (2026-12-01; 1판: the first public release) - the host (src/main.js, the stand-ins) on a fresh data
+// 이용 안내 2판 (2026-11-30; 1판: the first public release) - the host (src/main.js, the stand-ins) on a fresh data
 // folder: the notice comes first, alone (no widget, nothing started), drawn inside its window (no sideways scroll,
-// no console error - a CSP refusal of its inline style is one), edition 2 of 2026-12-01, the sections the user approved
+// no console error - a CSP refusal of its inline style is one), edition 2 of 2026-11-30, the sections the user approved
 // (2판: 베타 받기 · 얼리 액세스 lines, api.github.com, no "데이터를 나누지 않음", 데이터 지우기 under ⚙);
 // 동의하고 시작 -> the widget, and the agreement kept (host.json notice: 2). The data folder: %APPDATA%\mobingi-addon
 // (here a temp appData) - the place the live copy's add-ons and settings already are. Offscreen (page-app).
@@ -43,7 +43,7 @@ app.whenReady().then(async () => {
       text: document.body.innerText, sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
       buttons: [...document.querySelectorAll('#buttons button')].map((b) => b.textContent),
       styled: getComputedStyle(document.querySelector('.summary')).borderRadius })`);
-    t.check('edition 2 of 2026-12-01: "모빙기 애드온을 켜면", the summary (게임 · 애드온 · 이 PC · 외부 연결)', page.h1 === '모빙기 애드온을 켜면' && page.ver === '이용 안내 2판 · 2026-12-01'
+    t.check('edition 2 of 2026-11-30: "모빙기 애드온을 켜면", the summary (게임 · 애드온 · 이 PC · 외부 연결)', page.h1 === '모빙기 애드온을 켜면' && page.ver === '이용 안내 2판 · 2026-11-30'
       && page.dt.join(',') === '게임,애드온,이 PC,외부 연결', JSON.stringify([page.h1, page.ver, page.dt]));
     t.check('...the sections approved: 비공식 팬 도구 · 애드온 · 게임 창 · 이 PC에 저장하는 정보 · 접속과 업데이트 · 다시 보기와 삭제',
       page.h2.join('|') === '비공식 팬 도구|애드온|게임 창|이 PC에 저장하는 정보|접속과 업데이트|다시 보기와 삭제', page.h2.join('|'));
