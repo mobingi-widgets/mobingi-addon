@@ -1,6 +1,11 @@
 # Game window tracker for the overlay (read-only window queries, nothing else).
 # Prints one JSON line whenever the Mabinogi Mobile window's client area, minimized
 # state or foreground state changes; exits when the overlay process is gone.
+# While the overlay is being dragged (stdin "keys on" ... "keys off", 2026-12-01) it also prints
+# {"type":"keys","lb":..,"esc":..} - the left mouse button and Esc as Windows has them now -
+# every 50 ms when they change and twice a second anyway: a release over the game (run as
+# administrator) never reaches the overlay's window, so the drag ends on this instead. Only
+# those two keys, only during a drag.
 # Keep this file ASCII: Windows PowerShell 5.1 reads a BOM-less script in the system
 # code page, so the window title is built from character codes below.
 param([int]$Owner = 0)
@@ -10,6 +15,7 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Text;
 using System.Diagnostics;
+using System.Threading;
 using System.Runtime.InteropServices;
 
 public static class ManghoGameWin {
@@ -28,6 +34,28 @@ public static class ManghoGameWin {
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+
+  // during a drag only (stdin "keys on" / "keys off"): the left button and Esc, down or not
+  public static volatile bool Watch = false;
+  public static void Listen() {
+    Thread t = new Thread(delegate () {
+      try {
+        string l;
+        while ((l = Console.In.ReadLine()) != null) {
+          l = l.Trim();
+          if (l == "keys on") Watch = true; else if (l == "keys off") Watch = false;
+        }
+      } catch (Exception) { }
+    });
+    t.IsBackground = true;
+    t.Start();
+  }
+  public static string Keys() {
+    bool lb = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+    bool esc = (GetAsyncKeyState(0x1B) & 0x8000) != 0;
+    return "{\"type\":\"keys\",\"lb\":" + (lb ? "true" : "false") + ",\"esc\":" + (esc ? "true" : "false") + "}";
+  }
 
   // the game's window title (Mabinogi Mobile, in Korean)
   static readonly string Title = new string(new char[] {
@@ -73,9 +101,26 @@ public static class ManghoGameWin {
 }
 '@
 
+[ManghoGameWin]::Listen()
 $last = ''
+$lastKeys = ''
 $n = 0
+$tick = 0
 while ($true) {
+  if ([ManghoGameWin]::Watch) {
+    # a drag: the keys every 50 ms (on a change, and every 10th tick anyway), the window every 5th
+    $k = [ManghoGameWin]::Keys()
+    if ($k -ne $lastKeys -or ($tick % 10) -eq 0) {
+      [Console]::Out.WriteLine($k)
+      [Console]::Out.Flush()
+      $lastKeys = $k
+    }
+    $tick++
+    if (($tick % 5) -ne 0) { Start-Sleep -Milliseconds 50; continue }
+  } else {
+    $lastKeys = ''
+    $tick = 0
+  }
   $s = [ManghoGameWin]::State($Owner)
   if ($s -ne $last) {
     [Console]::Out.WriteLine($s)
@@ -84,5 +129,6 @@ while ($true) {
   }
   $n++
   if (($n % 8) -eq 0 -and -not [ManghoGameWin]::Alive($Owner)) { exit 0 }
-  if ([ManghoGameWin]::Found) { Start-Sleep -Milliseconds 250 } else { Start-Sleep -Milliseconds 2000 }
+  if ([ManghoGameWin]::Watch) { Start-Sleep -Milliseconds 50 }
+  elseif ([ManghoGameWin]::Found) { Start-Sleep -Milliseconds 250 } else { Start-Sleep -Milliseconds 2000 }
 }

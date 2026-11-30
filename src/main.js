@@ -330,6 +330,11 @@ let hits = null;
 let noGame = null;
 let tray = null;
 const tracker = { proc: null };
+// the left button and Esc during a drag of the ☰ (user 2026-12-01: a release over the game never reached it) - the
+// host's own gamewin.ps1 reads them while asked; an add-on's own drags use its own tracker (its main.js, in this process)
+const dragKeys = require('./shared/dragkeys').create({
+  send: (on) => { if (tracker.proc && tracker.proc.stdin && tracker.proc.stdin.writable) tracker.proc.stdin.write(on ? 'keys on\n' : 'keys off\n'); },
+});
 let quitting = false;
 
 const toWidget = (obj) => { if (widget && !widget.isDestroyed()) widget.webContents.send('feed', obj); };
@@ -457,6 +462,11 @@ function setMode(on) {
   interactive = on;
   place();
 }
+// Esc during a drag (dock.js put it back where it was): as after a drop, nothing saved
+function afterCancel() {
+  if (!appMode && widget && !widget.isDestroyed()) { widget.setIgnoreMouseEvents(true, { forward: true }); interactive = false; }
+  place();
+}
 function onDrop(r) {
   if (r.appPos) saveW({ appPos: r.appPos });
   else saveW({ dock: r.dock, m: r.m, cx: r.cx, align: r.align, dx: r.dx, fy: r.fy, valign: r.valign, fyb: r.fyb });
@@ -513,7 +523,7 @@ function openWidget() {
     gameRect: gameRectDip, appMode: () => appMode, valign: () => W().valign, dock: () => W().dock,
     cursor: () => screen.getCursorScreenPoint(),
     onState: (s) => toWidget({ type: 'movemode', ...s }),
-    onDrop,
+    onDrop, keys: dragKeys, onCancel: afterCancel,     // (a release over the game; Esc - user 2026-12-01)
   });
   noGame = nogameLib.create({
     setting: () => W().noGame, quiet: false, setMode,
@@ -547,7 +557,10 @@ function startTracker() {
       const line = buf.slice(0, i).trim();
       buf = buf.slice(i + 1);
       if (!line) continue;
-      try { game = JSON.parse(line); } catch { continue; }
+      let obj;
+      try { obj = JSON.parse(line); } catch { continue; }
+      if (obj.type === 'keys') { dragKeys.feed(obj); continue; }      // (during a drag: the button and Esc)
+      game = obj;
       lines += 1;
       if (noGame) noGame.tick(game.found);
       place();
