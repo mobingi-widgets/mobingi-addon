@@ -15,6 +15,7 @@ const OUT = path.join(os.tmpdir(), 'mobingi-addon-test', 'notice');
 fs.mkdirSync(OUT, { recursive: true });
 const APPD = fs.mkdtempSync(path.join(os.tmpdir(), 'mobingi-addon-appdata-'));
 process.env.MOBINGI_ADDON_APPDATA = APPD;              // (no MOBINGI_ADDON_DATA: the host's own rule picks the folder)
+delete process.env.MOBINGI_ADDON_DATA;                 // (one set outside - npm test run by hand - would pick it instead)
 process.env.MOBINGI_ADDON_IMPL = 'stub';
 process.env.MOBINGI_ADDON_FAKE_GAME = '100,100,1280,720';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
