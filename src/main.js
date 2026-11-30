@@ -221,7 +221,9 @@ async function job(id, cmd, fn) {
   jobs.delete(id);
   const done = { cmd, ok: !!r.ok, why: r.why || null, note: r.note || null, at: new Date().toISOString() };
   if (!r.cancelled) logLine(r.ok ? 'info' : 'warn', id, `${{ install: '설치', update: '업데이트', remove: '삭제', on: '켜기', off: '끄기', purge: '데이터 지우기' }[cmd] || cmd} ${r.ok ? '끝' : '안 됨'}`, r.ok ? (r.note || '') : (r.why || ''));
-  results.set(id, done);
+  // then: what came after it and failed (설치 후 켜기 not switched on) - its row says that one, as if pressed on its own
+  if (r.then) logLine('warn', id, '켜기 안 됨', r.then.why || '');
+  results.set(id, r.then ? { ...r.then, note: null, at: done.at } : done);
   tell();
   return r;
 }
@@ -257,7 +259,30 @@ function iconFor(a, inst) {
   return a.icon || null;
 }
 
-async function act(cmd, id) {
+// its separately installed app running: not both (user 2026-12-01). Tests (a made-up game window only):
+// MOBINGI_ADDON_FAKE_STANDALONE = the ids taken as running
+const FAKE_STANDALONE = process.env.MOBINGI_ADDON_FAKE_GAME ? process.env.MOBINGI_ADDON_FAKE_STANDALONE : undefined;
+async function soloRunning(id) {
+  if (FAKE_STANDALONE !== undefined) return String(FAKE_STANDALONE).split(',').includes(id);
+  return services.impl !== 'stub' && await standalone.running(id) === true;
+}
+const soloWhy = (entry) => `따로 설치된 ${entry.name}이(가) 실행 중 — 그쪽을 끄고 켜세요`;
+// -> { ok, why?, note? } - switched on (켜기, 설치 후 켜기). Gone again at once (its own notice declined - it quits; the
+// runtime's onQuit has switched it off): not marked on here
+async function switchOn(entry, onStep) {
+  if (await soloRunning(entry.id)) return { ok: false, why: soloWhy(entry) };
+  const r = await services.runtime.start(entry, { onStep });
+  if (!r.ok) return r;
+  if (!services.runtime.state(entry.id).running) return { ...r, note: '애드온의 종료로 꺼짐 — 다시 쓰려면 켜기' };
+  services.installer.setEnabled(entry.id, true);
+  toFront(entry.id);
+  return r;
+}
+
+// opts.run (설치 only): switched on after it (user 2026-12-01: the settings window's 설치 = 설치 후 켜기, ▾ 꺼 둔 채 설치 -
+// for that one press, nothing remembered). Not on after all (its standalone app running, a failed start): it stays
+// installed and off, why on its row as a 켜기's. An update keeps it as it was (on: back on, off: off).
+async function act(cmd, id, opts = {}) {
   const entry = entries().apps.find((a) => a.id === id);
   if (!entry) return { ok: false, why: '목록에 없는 애드온' };
   const { installer, runtime } = services;
@@ -268,6 +293,11 @@ async function act(cmd, id) {
       if (was) await runtime.stop(id);
       const r = await installer.install(entry, { onStep });
       if (r.ok && was) await runtime.start(entry, { onStep });
+      if (r.ok && !was && cmd === 'install' && opts.run) {
+        const s = await switchOn(entry, onStep);
+        if (!s.ok) return { ...r, then: { cmd: 'on', ok: false, why: s.why || null } };
+        if (s.note) return { ...r, note: s.note };
+      }
       return r;
     });
   }
@@ -292,13 +322,7 @@ async function act(cmd, id) {
     return job(id, cmd, async (onStep) => { await runtime.stop(id); return installer.remove(id, { onStep, purge: a.check }); });
   }
   if (cmd === 'on') {
-    return job(id, cmd, async (onStep) => {
-      // its separately installed app running: not both (user 2026-12-01)
-      if (services.impl !== 'stub' && await standalone.running(id) === true) return { ok: false, why: `따로 설치된 ${entry.name}이(가) 실행 중 — 그쪽을 끄고 켜세요` };
-      const r = await runtime.start(entry, { onStep });
-      if (r.ok) { installer.setEnabled(id, true); toFront(id); }
-      return r;
-    });
+    return job(id, cmd, (onStep) => switchOn(entry, onStep));
   }
   if (cmd === 'reload') {
     // 개발 모드: a linked add-on's code read again from its working tree
@@ -764,19 +788,29 @@ function gearAct(id, pick, opt) {
   else if (['update', 'remove', 'purge', 'reload'].includes(pick)) act(pick, id);
   return false;
 }
+// a card's ▾ by 설치 (user 2026-12-01): 설치 후 켜기 ✓ (what the button does) | 꺼 둔 채 설치 - for this press only
+function installItems() {
+  return [{ type: 'item', id: 'run', label: '설치 후 켜기', value: '✓' }, { type: 'item', id: 'norun', label: '꺼 둔 채 설치' }];
+}
+function installAct(id, pick) {
+  if (pick === 'run' || pick === 'norun') act('install', id, { run: pick === 'run' });
+  return false;
+}
+// the card menus - ⚙ and ▾ - are one menu (one open at a time; restackNow's open-menu check knows it as ⚙)
 let gearMenu = null;
-// r: the ⚙'s rect in the settings window's page (CSS px - DIP times the window's zoom, 배율)
-function openGear(id, r) {
+// r: the ⚙'s (▾'s) rect in the settings window's page (CSS px - DIP times the window's zoom, 배율)
+function openCardMenu(r, build, pick) {
   if (!settings || settings.isDestroyed() || !r) return false;
   if (!gearMenu) gearMenu = ctxLib.create();
   const z = settings.webContents.getZoomFactor();
   const b = settings.getContentBounds();
   const x = b.x + Number(r.x || 0) * z;
   const y = b.y + Number(r.y || 0) * z;
-  gearMenu.open({ anchor: { x: x + Number(r.w || 0) * z, y: y + (Number(r.h || 0) + 2) * z, right: true, top: y - 2 * z }, zoom: z,
-    build: () => gearItems(id), act: (pick, opt) => gearAct(id, pick, opt) });
+  gearMenu.open({ anchor: { x: x + Number(r.w || 0) * z, y: y + (Number(r.h || 0) + 2) * z, right: true, top: y - 2 * z }, zoom: z, build, act: pick });
   return true;
 }
+const openGear = (id, r) => openCardMenu(r, () => gearItems(id), (pick, opt) => gearAct(id, pick, opt));
+const openInstallMenu = (id, r) => openCardMenu(r, installItems, (pick) => installAct(id, pick));
 
 // ☰ 배율: the ☰ at once (place); an open 확장 프로그램 window too (its size stays - the user's); the cards at their next
 // placing; an open ☰ menu stays as it is until it closes (it does not jump away from the pointer between steps)
@@ -849,6 +883,9 @@ ipcMain.handle('host', (e, cmd, arg) => {
     return true;
   }
   if (cmd === 'gear') return openGear(String(arg && arg.id), arg);
+  if (cmd === 'install-menu') return openInstallMenu(String(arg && arg.id), arg);
+  // the card's 설치: { id, run } (the button: run - 설치 후 켜기)
+  if (cmd === 'install' && arg && typeof arg === 'object') return act('install', String(arg.id), { run: arg.run === true });
   if (cmd === 'quit') { services.runtime.stopAll(); app.quit(); return true; }
   if (cmd === 'upd') { const keep = uui ? uui.menuAct(String(arg || '')) : false; tell(); return keep; }
   if (cmd === 'applog') { logCard(); return true; }
@@ -885,8 +922,8 @@ if (!app.requestSingleInstanceLock()) {
     for (const [id, i] of Object.entries(services.installer.installed())) {
       const entry = entries().apps.find((a) => a.id === id);
       if (!i.enabled || !entry) continue;
-      if (services.impl !== 'stub' && await standalone.running(id) === true) {
-        const why = `따로 설치된 ${entry.name}이(가) 실행 중 — 그쪽을 끄고 켜세요`;
+      if (await soloRunning(id)) {
+        const why = soloWhy(entry);
         results.set(id, { cmd: 'on', ok: false, why, at: new Date().toISOString() });
         logLine('warn', id, '시작 때 켜기 안 됨', why);
         continue;
@@ -904,6 +941,6 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 module.exports = { list, act, metrics, services, DATA, raise, logRecent: () => appLog().recent(), layers: () => lastStack, widgets: () => lastWidgets, menuItems, menuAct, openSettings, menu: () => ctx,
-  gearItems, gearAct, gearMenu: () => gearMenu, refreshList,
+  gearItems, gearAct, gearMenu: () => gearMenu, refreshList, installItems, installAct,
   // (tests: the ☰'s position setting, and a message to its page as main would send it)
   setWidget: (p) => { saveW(p); place(); }, toWidget: (o) => toWidget(o), widget: () => widget, settingsWin: () => settings };

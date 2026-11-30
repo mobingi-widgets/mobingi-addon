@@ -146,14 +146,26 @@ function card(a) {
   }
   const act = el('span', 'act');
   const busy = !!a.job;
+  // 설치 ▾ (user 2026-12-01): the button = 설치 후 켜기; ▾ -> 설치 후 켜기 ✓ | 꺼 둔 채 설치 (this press only)
   if (!a.installed) {
+    const sp = el('span', 'split');
     const b = el('button', 'btn', '설치');
     b.type = 'button';
     b.dataset.cmd = 'install';
     b.disabled = busy || !a.ok;
-    if (!a.ok) b.title = a.why || '';
-    b.addEventListener('click', () => window.host.do('install', a.id));
-    act.append(b);
+    b.title = a.ok ? '설치 후 켜기' : (a.why || '');
+    b.addEventListener('click', () => window.host.do('install', { id: a.id, run: true }));
+    const m = el('button', 'btn more', '▾');
+    m.type = 'button';
+    m.dataset.more = a.id;
+    m.disabled = b.disabled;
+    m.title = '꺼 둔 채 설치';
+    m.addEventListener('click', () => {
+      const r = m.getBoundingClientRect();
+      window.host.do('install-menu', { id: a.id, x: r.left, y: r.top, w: r.width, h: r.height });
+    });
+    sp.append(b, m);
+    act.append(sp);
   }
   // ⚙: installed -> its menu; removed with its data kept -> 데이터 지우기 there
   if (a.installed || a.leftover != null) {

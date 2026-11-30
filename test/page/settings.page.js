@@ -94,8 +94,14 @@ app.whenReady().then(async () => {
     t.check('...↻ in the header: 목록 다시 읽기 · 마지막으로 읽음 …', /^목록 다시 읽기 · 마지막으로 읽음 /.test(await js("document.getElementById('refresh').title")), await js("document.getElementById('refresh').title"));
     await shot('settings-start');
 
-    // 설치: the steps on a thin bar in its card, then it moves to 설치됨, 꺼짐
-    const install = (id) => js(`document.querySelector('.app[data-id="${id}"] .btn').click()`);
+    // 설치 ▾ -> 꺼 둔 채 설치 (설치 후 켜기, the button itself: page/install-run.page.js): the steps on a thin bar in its
+    // card, then it moves to 설치됨, 꺼짐
+    const install = async (id) => {
+      await js(`document.querySelector('.app[data-id="${id}"] .btn.more').click()`);
+      await wait(300);
+      host.installAct(id, 'norun');
+      host.gearMenu().close();
+    };
     await install('mangho-scanner');
     const seen = new Set();
     for (let i = 0; i < 60; i += 1) {
