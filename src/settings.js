@@ -75,9 +75,8 @@ for (const box of document.querySelectorAll('.chips')) {
 }
 $('searchicon').append(icon('search'));
 $('q').addEventListener('input', () => { query = $('q').value; draw(); });
-// the layout of the two sections with the 상태 filter (the user picks: ?layout=flat - one list, installed first, no
-// section heads; otherwise the 설치됨 / 사용 가능 sections, each shown while its 상태 chip is on, counts after filtering)
-const LAYOUT = new URLSearchParams(location.search).get('layout') === 'flat' ? 'flat' : 'sections';
+// with the 상태 filter the two sections stay (user 2026-12-01): 설치됨 / 사용 가능, each shown - head and all - while its
+// 상태 chip is on, its count after filtering
 
 // no icon: the first letter of its name on the apps' blue rounded tile
 function letterTile(name) { return el('span', 'icon tile', [...String(name || '?')][0] || '?'); }
@@ -225,14 +224,10 @@ async function draw() {
   $('error').hidden = !L.error;
   $('error').textContent = L.error || '';
   const apps = L.apps.filter(shown);
-  let out;
-  if (LAYOUT === 'flat') out = [...apps.filter((a) => a.installed), ...apps.filter((a) => !a.installed)].map(card);
-  else {
-    out = [
-      ...(filters.state.has('installed') ? section('installed', '설치됨', apps.filter((a) => a.installed)) : []),
-      ...(filters.state.has('available') ? section('available', '사용 가능', apps.filter((a) => !a.installed)) : []),
-    ];
-  }
+  const out = [
+    ...(filters.state.has('installed') ? section('installed', '설치됨', apps.filter((a) => a.installed)) : []),
+    ...(filters.state.has('available') ? section('available', '사용 가능', apps.filter((a) => !a.installed)) : []),
+  ];
   if (!apps.length) {
     // nothing matches: one dim mark - the rule in its tooltip
     const n = el('div', 'none', '∅');

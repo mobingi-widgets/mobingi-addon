@@ -6,7 +6,8 @@
 // - a group's 전체: on only while all of its chips are; a click with one off -> all on; all on -> all off
 // - nothing shown: one dim mark, the rule in its tooltip
 // - the chips kept in host.json (filters); the search not (the window opened again: empty search, the same chips)
-// - pictures: the two layouts the user picks from - sections (설치됨 / 사용 가능) and flat - in <tmp>/mobingi-addon-test/search/
+// - the sections stay (user 2026-12-01): a 상태 chip off hides its section, head and all
+// - pictures in <tmp>/mobingi-addon-test/search/
 'use strict';
 
 const { app, BrowserWindow } = require('electron');
@@ -88,18 +89,15 @@ app.whenReady().then(async () => {
     t.check('opened again: the same chips, the search empty', JSON.stringify(await chips()) === JSON.stringify({ kind: 'early', state: '*,installed,available' })
       && (await js("document.getElementById('q').value")) === '' && (await ids()) === 'early-c', JSON.stringify([await chips(), await ids()]));
 
-    // the two layouts for the user: all chips on again, then the flat one
+    // the sections: all chips on again - both; 사용 가능 off - its section gone, head and all
     await click('kind', '*');
+    const heads = () => js("[...document.querySelectorAll('.sec')].map((h) => h.dataset.sec).join()");
+    t.check('the sections stay: 설치됨 and 사용 가능, counts after filtering', (await heads()) === 'installed,available'
+      && (await js("[...document.querySelectorAll('.sec .count')].map((c) => c.textContent).join()")) === '2,2');
     fs.writeFileSync(path.join(OUT, 'sections-all.png'), (await sw.webContents.capturePage()).toPNG());
     await click('state', 'available');
+    t.check('...사용 가능 off: its section gone, head and all', (await heads()) === 'installed' && (await ids()) === 'plain-a,beta-b', JSON.stringify([await heads(), await ids()]));
     fs.writeFileSync(path.join(OUT, 'sections-installed.png'), (await sw.webContents.capturePage()).toPNG());
-    await click('state', 'available');
-    await sw.webContents.loadFile(path.join(__dirname, '..', '..', 'src', 'settings.html'), { query: { layout: 'flat' } });
-    await wait(900);
-    t.check('the flat layout: one list, installed first, no section heads', (await ids()) === 'plain-a,beta-b,early-c,plain-d' && (await js("document.querySelectorAll('.sec').length")) === 0, await ids());
-    fs.writeFileSync(path.join(OUT, 'flat-all.png'), (await sw.webContents.capturePage()).toPNG());
-    await click('state', 'available');
-    fs.writeFileSync(path.join(OUT, 'flat-installed.png'), (await sw.webContents.capturePage()).toPNG());
   } catch (e) {
     t.fail('exception', e);
   }
