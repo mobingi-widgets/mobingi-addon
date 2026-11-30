@@ -332,6 +332,11 @@ let tray = null;
 const tracker = { proc: null };
 // the left button and Esc during a drag of the ☰ (user 2026-12-01: a release over the game never reached it) - the
 // host's own gamewin.ps1 reads them while asked; an add-on's own drags use its own tracker (its main.js, in this process)
+// the game back in front after a drag (the catcher took the focus) - gamewin.ps1 "front"
+const refocus = require('./shared/dragkeys').refocus({
+  front: () => game && game.front === 'game',
+  ask: () => { if (!tracker.proc || !tracker.proc.stdin || !tracker.proc.stdin.writable) return false; tracker.proc.stdin.write('front\n'); return true; },
+});
 const dragKeys = require('./shared/dragkeys').create({
   send: (on) => { if (tracker.proc && tracker.proc.stdin && tracker.proc.stdin.writable) tracker.proc.stdin.write(on ? 'keys on\n' : 'keys off\n'); },
 });
@@ -523,7 +528,7 @@ function openWidget() {
     gameRect: gameRectDip, appMode: () => appMode, valign: () => W().valign, dock: () => W().dock,
     cursor: () => screen.getCursorScreenPoint(),
     onState: (s) => toWidget({ type: 'movemode', ...s }),
-    onDrop, keys: dragKeys, onCancel: afterCancel,     // (a release over the game; Esc - user 2026-12-01)
+    onDrop, keys: dragKeys, onCancel: afterCancel, refocus,     // (a release over the game; Esc - user 2026-12-01)
   });
   noGame = nogameLib.create({
     setting: () => W().noGame, quiet: false, setMode,
@@ -560,6 +565,7 @@ function startTracker() {
       let obj;
       try { obj = JSON.parse(line); } catch { continue; }
       if (obj.type === 'keys') { dragKeys.feed(obj); continue; }      // (during a drag: the button and Esc)
+      if (obj.type === 'front') { refocus.done(); continue; }          // (the game put in front after a drag)
       game = obj;
       lines += 1;
       if (noGame) noGame.tick(game.found);

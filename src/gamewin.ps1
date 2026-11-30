@@ -6,6 +6,8 @@
 # every 50 ms when they change and twice a second anyway: a release over the game (run as
 # administrator) never reaches the overlay's window, so the drag ends on this instead. Only
 # those two keys, only during a drag.
+# stdin "front" (the end of a drag, 2026-12-01): the game window back in front - the drag's catcher took the focus.
+# Windows lets a process the foreground program started do it; answers {"type":"front","ok":..}.
 # Keep this file ASCII: Windows PowerShell 5.1 reads a BOM-less script in the system
 # code page, so the window title is built from character codes below.
 param([int]$Owner = 0)
@@ -35,6 +37,7 @@ public static class ManghoGameWin {
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
 
   // during a drag only (stdin "keys on" / "keys off"): the left button and Esc, down or not
   public static volatile bool Watch = false;
@@ -45,11 +48,21 @@ public static class ManghoGameWin {
         while ((l = Console.In.ReadLine()) != null) {
           l = l.Trim();
           if (l == "keys on") Watch = true; else if (l == "keys off") Watch = false;
+          else if (l == "front") { string r = Front(); lock (Console.Out) { Console.Out.WriteLine(r); Console.Out.Flush(); } }
         }
       } catch (Exception) { }
     });
     t.IsBackground = true;
     t.Start();
+  }
+  // the game window in front again (the end of a drag: the overlay's catcher had the focus)
+  public static string Front() {
+    bool ok = false;
+    try {
+      if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) hwnd = Find();
+      ok = hwnd != IntPtr.Zero && SetForegroundWindow(hwnd);
+    } catch (Exception) { }
+    return "{\"type\":\"front\",\"ok\":" + (ok ? "true" : "false") + "}";
   }
   public static string Keys() {
     bool lb = (GetAsyncKeyState(0x01) & 0x8000) != 0;
