@@ -123,9 +123,11 @@ app.whenReady().then(async () => {
     const realVersion = regNow['mangho-scanner'].version;
     regNow['mangho-scanner'].version = '0.0.1';
     fs.writeFileSync(reg, JSON.stringify(regNow));
+    // (a job ends when its result is in: wait for none running)
+    const idle = async (id) => { for (let i = 0; i < 80 && host.list().apps.find((x) => x.id === id).job; i += 1) await wait(60); await wait(200); };
     host.gearAct('mangho-scanner', 'onoff', 'on');                     // (⚙ → 켜기 켬)
-    for (let i = 0; i < 30 && host.list().apps[0].job !== null || (i < 30 && !host.list().apps[0].running); i += 1) await wait(60);
-    await wait(200);
+    await wait(100);
+    await idle('mangho-scanner');
     R = await rows();
     S = R.find((x) => x.id === 'mangho-scanner');
     // (the ☰ menu's own two windows - the menu and its click catcher - stay made after it closes: not counted)
@@ -142,15 +144,16 @@ app.whenReady().then(async () => {
       !dotNow[0] && /애드온 업데이트 1/.test(dotNow[1]) && host.menuItems()[1].label === '확장 프로그램 · 업데이트 1', JSON.stringify([dotNow, host.menuItems()[1]]));
     fs.writeFileSync(path.join(OUT, 'widget-update.png'), (await widget.webContents.capturePage()).toPNG());
     host.gearAct('mangho-scanner', 'update');
-    for (let i = 0; i < 60 && JSON.parse(fs.readFileSync(reg, 'utf8'))['mangho-scanner'].version !== realVersion; i += 1) await wait(60);
-    await wait(400);
+    await wait(100);
+    await idle('mangho-scanner');
     S = (await rows()).find((x) => x.id === 'mangho-scanner');
     t.check('업데이트 -> the list\'s version on the card, still on, the dot gone',
       JSON.parse(fs.readFileSync(reg, 'utf8'))['mangho-scanner'].version === realVersion && S.state === 'on' && S.ver === realVersion && !S.upd
       && (await widget.webContents.executeJavaScript("document.getElementById('dot').hidden")), JSON.stringify(S));
     fs.writeFileSync(path.join(OUT, 'widget-on.png'), (await widget.webContents.capturePage()).toPNG());
     host.gearAct('mangho-scanner', 'onoff', 'off');
-    await wait(500);
+    await wait(100);
+    await idle('mangho-scanner');
     t.check('켜기 끔 -> 꺼짐 again', (await rows()).find((x) => x.id === 'mangho-scanner').state === 'off');
     // 삭제 asks first: the confirm card (its data box off unless ticked) - 취소 leaves it installed, 삭제 removes
     const card = async () => { for (let i = 0; i < 40; i += 1) { const w = wins().find((x) => /confirm\.html$/.test(x.webContents.getURL())); if (w && !w.webContents.isLoading()) return w; await wait(60); } return null; };

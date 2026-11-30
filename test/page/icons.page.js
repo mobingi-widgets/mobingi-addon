@@ -67,7 +67,7 @@ app.on('window-all-closed', () => {});
     t.check('no icon: "없" on the blue tile; a broken one (not a PNG): "깨" on the same tile',
       by['no-icon'].tag === 'SPAN' && by['no-icon'].letter === '없' && by['bad-icon'].tag === 'SPAN' && by['bad-icon'].letter === '깨' && by['no-icon'].bg === 'rgb(47, 120, 196)',
       JSON.stringify([by['no-icon'], by['bad-icon']]));
-    t.check('...every icon the same 22 px square', rows.every((r) => r.w === 22), JSON.stringify(rows.map((r) => r.w)));
+    t.check('...every icon the same 32 px square (the cards, user 2026-12-01)', rows.every((r) => r.w === 32), JSON.stringify(rows.map((r) => r.w)));
     fs.writeFileSync(path.join(OUT, 'icons.png'), (await settings.webContents.capturePage()).toPNG());
   } catch (e) {
     t.fail('exception', e);

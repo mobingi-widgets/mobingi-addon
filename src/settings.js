@@ -70,6 +70,12 @@ function card(a) {
     u.title = `업데이트 v${a.installed} → v${a.version} · ⚙에서`;
     l1.append(u);
   } else l1.append(el('span', 'ver', a.installed || a.version));
+  // the list's version a pre-release (the host's 베타 받기 on - user 2026-12-01): a small yellow 베타 after it
+  if (a.beta) {
+    const b = el('span', 'betatag', '베타');
+    b.title = '정식 전 시험판 — ☰ 메뉴의 베타 받기가 켜져 있어 보입니다';
+    l1.append(b);
+  }
   const l2 = el('div', 'l2', a.summary || '');
   l2.title = a.summary || '';
   const l3 = el('div', 'l3');
