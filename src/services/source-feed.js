@@ -74,7 +74,10 @@ function create({ cacheFile, net, publicKey, test = null, electron = process.ver
   // one listed app -> its entry (as catalog.js validates it), from its signed latest.json
   async function entryOf(id, rec) {
     const m = rec.addon || {};
-    const base = { id, repo: rec.repo, name: m.name, summary: m.summary || '', main: m.main, min_host: m.min_host, permissions: m.permissions || [], hosts: m.hosts || [] };
+    // (package: its package.json name when it is not the id - 주간 납품 위젯 keeps mobingi-scroll-widget, the name its own
+    // install's settings folder goes by; early: an early-access app - listed only with ☰ 얼리 액세스 앱 체험하기, user 2026-12-01)
+    const base = { id, repo: rec.repo, name: m.name, summary: m.summary || '', main: m.main, min_host: m.min_host, permissions: m.permissions || [], hosts: m.hosts || [],
+      package: typeof m.package === 'string' ? m.package : null, early: m.early === true };
     try {
       const { j, beta: isBeta } = await latestOf(rec);
       if (j.schema !== 1 || j.app !== id || !catalog.parse(j.version)) throw new Error('피드 내용이 이 앱 것이 아님');

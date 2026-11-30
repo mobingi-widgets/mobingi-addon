@@ -2,7 +2,7 @@
 // shared/cardsize.js, shared/update.css). The host's copy can carry one choice (a checkbox): the add-on remove card's
 // "데이터도 지우기" (user 2026-12-01: kept unless ticked).
 //
-// ask({ title, body, yes, danger, check?: { label, checked } }) -> Promise<false | { yes: true, check }>: over the game a
+// ask({ title, body, yes, danger, check?: { label, checked }, near?: () => rect }) -> Promise<false | { yes: true, check }>: over the game a
 // third down, clear of the overlays, above them; it takes the keyboard (Esc = 취소). One at a time: a second ask
 // answers the first 취소. Closed any other way = 취소.
 'use strict';
@@ -24,7 +24,7 @@ function create(o) {
     if (!win || win.isDestroyed()) return;
     const z = o.zoom();
     if (Math.abs(win.webContents.getZoomFactor() - z) > 0.001) win.webContents.setZoomFactor(z);
-    const g = o.near() || screen.getPrimaryDisplay().workArea;
+    const g = (pending && pending.near && pending.near()) || o.near() || screen.getPrimaryDisplay().workArea;
     const a = screen.getDisplayMatching(g).workArea;
     const w = Math.min(Math.round(W * z), a.width - 20);
     const hh = Math.min(Math.round(h * z), a.height - 20);
@@ -45,10 +45,11 @@ function create(o) {
     else if (action === 'answer') answer(arg && arg.yes ? arg : false);
   });
 
-  function ask(model) {
+  // (near: this card's own place - the ☰ menu's asks go over the game, not the settings window)
+  function ask({ near = null, ...model }) {
     if (pending) answer(false);
     return new Promise((resolve) => {
-      const mineAsk = { resolve, model };      // this ask (a later one may reuse the same model)
+      const mineAsk = { resolve, model, near };      // this ask (a later one may reuse the same model)
       pending = mineAsk;
       const first = cardwin.toWindow({ x: 0, y: 0, width: W, height: h }, 1);
       win = new BrowserWindow({

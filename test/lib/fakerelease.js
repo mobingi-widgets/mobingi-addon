@@ -20,10 +20,10 @@ function create({ server, key, tmp }) {
   };
   // an app's code zip: package.json + src/main.js (main = what the add-on runs when started)
   // (iconFile: bytes put in as assets/icon.png - an app's own icon, as its build ships it)
-  function zip(id, version, main = `// ${id} ${version}\n`, iconFile = null) {
+  function zip(id, version, main = `// ${id} ${version}\n`, iconFile = null, pkgName = id) {
     const dir = fs.mkdtempSync(path.join(tmp || os.tmpdir(), `rel-${id}-`));
     fs.mkdirSync(path.join(dir, 'src'));
-    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: id, version, main: 'src/main.js' }));
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: pkgName, version, main: 'src/main.js' }));
     fs.writeFileSync(path.join(dir, 'src', 'main.js'), main);
     const parts = ['package.json', 'src'];
     if (iconFile) {
@@ -35,10 +35,11 @@ function create({ server, key, tmp }) {
     execFileSync(fs.existsSync(TAR) ? TAR : 'tar', ['-a', '-cf', out, '-C', dir, ...parts], { windowsHide: true });
     return fs.readFileSync(out);
   }
-  // publish(id, version, { electron, main, zipBytes (to tamper), size (to lie), icon (latest.json's "icon"), iconFile })
+  // publish(id, version, { electron, main, zipBytes (to tamper), size (to lie), icon (latest.json's "icon"), iconFile,
+//   pkgName (its package.json name, when not the id), prerelease })
   //   -> its latest.json
   function publish(id, version, o = {}) {
-    const z = o.zipBytes || zip(id, version, o.main, o.iconFile);
+    const z = o.zipBytes || zip(id, version, o.main, o.iconFile, o.pkgName || id);
     const name = `${id}-${version}-app.zip`;
     const feed = { schema: 1, app: id, version, pub_date: new Date().toISOString(), notes: `${id} ${version}`,
       runtime: { electron: o.electron || process.versions.electron || '45.3.1' },

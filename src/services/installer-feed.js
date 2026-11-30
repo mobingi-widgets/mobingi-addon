@@ -3,7 +3,8 @@
 //   download  the zip, its size cap the feed's size
 //   verify    size and sha256 as the signed feed says, then the zip's own minisign signature (its file name) - the
 //             overlays' updater's checks (minisig.js)
-//   unpack    into addons/<id>/.<v>.new with Windows' tar.exe; package.json must be this add-on at this version
+//   unpack    into addons/<id>/.<v>.new with Windows' tar.exe; package.json must be this add-on (its id, or the
+//             manifest's "package") at this version
 //   register  .<v>.new -> addons/<id>/<v>; installed.json points at it; the version before is kept (one: rollback),
 //             older ones go
 // Anything failing on the way: the temp folder goes and nothing else changed - the version that ran before stays.
@@ -75,7 +76,7 @@ function create({ dataDir, net, publicKey }) {
         execFileSync(bin, ['-xf', zipPath, '-C', tmp], { windowsHide: true });
       } finally { fs.rmSync(zipPath, { force: true }); }
       const pkg = JSON.parse(fs.readFileSync(path.join(tmp, 'package.json'), 'utf8'));
-      if (pkg.name !== id) return fail(`받은 코드가 이 애드온 것이 아님 (${pkg.name})`);
+      if (pkg.name !== (entry.package || id)) return fail(`받은 코드가 이 애드온 것이 아님 (${pkg.name})`);   // (package: the manifest's, when not the id)
       if (pkg.version !== version) return fail(`받은 코드의 판(${pkg.version})이 목록(${version})과 다름`);
     } catch (e) {
       return fail(`풀지 못함: ${e.message}`);

@@ -40,6 +40,7 @@ function problems(e) {
   if (!e.main || /(^|[\\/])\.\.([\\/]|$)/.test(e.main)) out.push('main');
   for (const p of e.permissions || []) if (!PERMISSIONS[p]) out.push(`permission ${p}`);
   if ((e.permissions || []).includes('net') && !(Array.isArray(e.hosts) && e.hosts.length)) out.push('hosts (net without hosts)');
+  if (e.package != null && !/^[a-z0-9][a-z0-9._-]{1,60}$/.test(e.package)) out.push('package');
   if (!/^[0-9a-f]{64}$/.test(e.digest || '')) out.push('digest');
   return out;
 }
@@ -60,4 +61,8 @@ function load(file, { host } = {}) {
   return { apps, updated: raw.updated || null, format: raw.format || 1 };
 }
 
-module.exports = { load, problems, compare, parse, PERMISSIONS };
+// 얼리 액세스 (user 2026-12-01): an entry on the list? - not early; or 얼리 액세스 앱 체험하기 on; or installed (an
+// installed early app stays, badge and all - switched on / off, updated, removed as any other)
+const shown = (e, installed, earlyOn) => !e.early || earlyOn === true || !!(installed && installed[e.id]);
+
+module.exports = { load, problems, compare, parse, shown, PERMISSIONS };

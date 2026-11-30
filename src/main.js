@@ -164,18 +164,22 @@ const results = new Map();      // id -> { cmd, ok, why, at } - the last one, sh
 
 function entries() { return services.source.list({ host: HOST_VERSION }); }
 
+// 얼리 액세스 (user 2026-12-01: "이미 설치한 경우 목록에 남깁니다. 설치하지 않은 얼리 액세스 앱들은 목록에서 숨겨집니다"):
+// with ☰ 얼리 액세스 앱 체험하기 off, an early app not installed is left out; an installed one stays with its badge
 function list() {
   const c = entries();
   const inst = services.installer.installed();
   return {
+    early: cfg.early === true,
     host: HOST_VERSION, impl: services.impl, error: c.error || null, updated: c.updated, refreshing,
     autostart: autostart.button(), autostartFail,
     update: uui ? uui.menuItems()[0] : null,
-    apps: c.apps.map((a) => {
+    apps: c.apps.filter((a) => catalog.shown(a, inst, cfg.early === true)).map((a) => {
       const i = inst[a.id] || null;
       const st = services.runtime.state(a.id);
       return {
         id: a.id, name: a.name, summary: a.summary, version: a.version, beta: !!a.beta,      // (beta: a pre-release, 베타 받기)
+        early: !!a.early,                                                                    // (early: 얼리 액세스 badge)
         minHost: a.min_host, main: a.main,
         permissions: (a.permissions || []).map((p) => ({ id: p, label: catalog.PERMISSIONS[p] })), hosts: a.hosts || [],
         ok: a.ok, why: a.why, installed: i ? i.version : null, enabled: !!(i && i.enabled),
@@ -622,6 +626,8 @@ function menuItems() {
     tip: '애드온 설치 · 업데이트 · 켜기 · 끄기 · 삭제' });
   items.push({ type: 'sep' });
   items.push(...(uui ? uui.menuItems() : []));
+  items.push({ type: 'toggle', id: 'early', label: '얼리 액세스 앱 체험하기', on: cfg.early === true,
+    tip: '다듬는 중인 앱도 확장 프로그램 목록에 보임\n끄면 설치하지 않은 것만 숨김' });
   items.push({ type: 'sep' });
   items.push({
     type: 'bar', end: { id: 'quit', icon: 'power', text: '종료', label: '호스트 끄기', tip: '켜 둔 애드온까지 모두 끕니다' },
@@ -641,6 +647,7 @@ function menuAct(id, opt) {
     case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: 1, near: gameRectDip }); return false;
     case 'autostart': autostartFail = null; return autostart.set(opt === 'on');
     case 'applog': logCard(); return false;
+    case 'early': { const on = cfg.early !== true; setEarly(on); return !on; }   // (on: the card first - the menu closes; off: at once, stays)
     case 'quit': services.runtime.stopAll(); app.quit(); return false;
     default: return false;
   }
@@ -688,6 +695,22 @@ function openGear(id, r) {
   return true;
 }
 
+// 얼리 액세스 앱 체험하기: on only through the card (what it means, then 켜기); off at once
+async function setEarly(on) {
+  if (on) {
+    const a = await confirmUi.ask({ title: '얼리 액세스 앱 체험하기', yes: '켜기', near: gameRectDip, body: EARLY_BODY });
+    if (!a) return;
+  }
+  saveCfg({ early: on, earlyAt: new Date().toISOString() });
+  logLine('info', NAME, on ? '얼리 액세스 앱 체험하기 켬' : '얼리 액세스 앱 체험하기 끔', '');
+  tell();
+}
+const EARLY_BODY = [
+  '얼리 액세스 앱은 아직 다듬는 중인 앱입니다.',
+  '· 확장 프로그램 목록에 보이고 설치할 수 있음 — 판 옆에 "얼리 액세스"',
+  '· 기능 · 화면이 자주 바뀌고, 문제가 있을 수 있음',
+  '· 끄면 설치하지 않은 얼리 액세스 앱만 목록에서 숨김 — 설치한 것은 그대로',
+].join('\n');
 function popupMenu() {
   if (!widget || widget.isDestroyed()) return;
   if (!ctx) ctx = ctxLib.create();
