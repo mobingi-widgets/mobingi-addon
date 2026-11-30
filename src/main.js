@@ -64,14 +64,21 @@ const confirmUi = require('./confirm-ui').create({
   zoom: () => 1, near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : null), avoid: () => [], title: 'mobingi-addon',
   onClose: () => { if (settings && !settings.isDestroyed()) settings.focus(); },
 });
-// the list read again (the real feed; the stand-in reads its file every time)
+// the list read again (the real feed; the stand-in reads its file every time); refreshing: the settings window's ↻ turns
 let listBeta = null;              // 베타 받기 as the add-on list was last read with (null: not read yet)
+let refreshing = false;
 async function refreshList() {
-  if (!services.source.refresh) return;
+  if (!services.source.refresh || refreshing) return;
   listBeta = cfg.beta === true;
-  const r = await services.source.refresh();
-  if (r && r.ok === false) logLine('warn', '애드온 목록', '목록을 읽지 못했습니다', r.why || '');
+  refreshing = true;
   tell();
+  try {
+    const r = await services.source.refresh();
+    if (r && r.ok === false) logLine('warn', '애드온 목록', '목록을 읽지 못했습니다', r.why || '');
+  } finally {
+    refreshing = false;
+    tell();
+  }
 }
 let cfg = {};
 try { cfg = JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch { /* first run */ }
@@ -161,7 +168,7 @@ function list() {
   const c = entries();
   const inst = services.installer.installed();
   return {
-    host: HOST_VERSION, impl: services.impl, error: c.error || null, updated: c.updated,
+    host: HOST_VERSION, impl: services.impl, error: c.error || null, updated: c.updated, refreshing,
     autostart: autostart.button(), autostartFail,
     update: uui ? uui.menuItems()[0] : null,
     apps: c.apps.map((a) => {
@@ -638,6 +645,49 @@ function menuAct(id, opt) {
     default: return false;
   }
 }
+// ⚙ on a card (the settings window, user 2026-12-01 - VS Code's extensions view): the overlays' shared menu for that
+// add-on - its name and version (a dot: on), 켜기 끔|켬, 업데이트 → v… (when newer), its permissions as lines, 삭제… (the
+// confirm card, in act). Removed with its data kept: 데이터 지우기 (size). Each pick runs act() as the old buttons did.
+const sizeText = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : n >= 1024 ? `${Math.round(n / 1024)}KB` : `${n}B`);
+function gearItems(id) {
+  const a = list().apps.find((x) => x.id === id);
+  if (!a) return [{ type: 'info', label: '목록에 없는 애드온' }];
+  const busy = !!a.job;
+  if (!a.installed) {
+    return [{ type: 'title', label: a.name, value: `v${a.version}` },
+      { type: 'item', id: 'purge', label: `데이터 지우기 (${sizeText(a.leftover || 0)})`, disabled: busy || a.leftover == null, tip: '삭제한 뒤 남은 이 애드온의 설정 · 기록' }];
+  }
+  const items = [{ type: 'title', label: a.name, value: `v${a.installed}`, dot: a.running ? 'ok' : 'idle' }];
+  items.push({ type: 'segment', id: 'onoff', label: '켜기', disabled: busy,
+    options: [['off', '끔'], ['on', '켬']].map(([o, label]) => ({ id: o, label, on: !!a.running === (o === 'on') })) });
+  if (a.update) items.push({ type: 'item', id: 'update', label: `업데이트 → v${a.version}`, disabled: busy || !a.ok, tip: a.ok ? '' : a.why });
+  if (a.permissions.length) {
+    items.push({ type: 'sep' });
+    for (const p of a.permissions) items.push({ type: 'info', label: `권한 · ${p.label}`, tip: p.id === 'net' && a.hosts.length ? `접속하는 곳: ${a.hosts.join(', ')}` : '' });
+  }
+  items.push({ type: 'sep' });
+  items.push({ type: 'item', id: 'remove', label: '삭제…', disabled: busy });
+  return items;
+}
+// -> keep the menu open? (a pick starts the job - its progress shows on the card)
+function gearAct(id, pick, opt) {
+  if (pick === 'onoff') act(opt === 'on' ? 'on' : 'off', id);
+  else if (['update', 'remove', 'purge'].includes(pick)) act(pick, id);
+  return false;
+}
+let gearMenu = null;
+// r: the ⚙'s rect in the settings window's page (CSS px = DIP at its zoom 1)
+function openGear(id, r) {
+  if (!settings || settings.isDestroyed() || !r) return false;
+  if (!gearMenu) gearMenu = ctxLib.create();
+  const b = settings.getContentBounds();
+  const x = b.x + Number(r.x || 0);
+  const y = b.y + Number(r.y || 0);
+  gearMenu.open({ anchor: { x: x + Number(r.w || 0), y: y + Number(r.h || 0) + 2, right: true, top: y - 2 }, zoom: 1,
+    build: () => gearItems(id), act: (pick, opt) => gearAct(id, pick, opt) });
+  return true;
+}
+
 function popupMenu() {
   if (!widget || widget.isDestroyed()) return;
   if (!ctx) ctx = ctxLib.create();
@@ -672,6 +722,8 @@ ipcMain.handle('host', (e, cmd, arg) => {
   if (cmd === 'list') return list();
   if (cmd === 'metrics') return metrics();
   if (cmd === 'open-settings') { openSettings(); return true; }
+  if (cmd === 'refresh') { refreshList(); return true; }
+  if (cmd === 'gear') return openGear(String(arg && arg.id), arg);
   if (cmd === 'quit') { services.runtime.stopAll(); app.quit(); return true; }
   if (cmd === 'upd') { const keep = uui ? uui.menuAct(String(arg || '')) : false; tell(); return keep; }
   if (cmd === 'applog') { logCard(); return true; }
@@ -726,4 +778,5 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
-module.exports = { list, act, metrics, services, DATA, raise, logRecent: () => appLog().recent(), layers: () => lastStack, widgets: () => lastWidgets, menuItems, menuAct, openSettings, menu: () => ctx };
+module.exports = { list, act, metrics, services, DATA, raise, logRecent: () => appLog().recent(), layers: () => lastStack, widgets: () => lastWidgets, menuItems, menuAct, openSettings, menu: () => ctx,
+  gearItems, gearAct, gearMenu: () => gearMenu, refreshList };

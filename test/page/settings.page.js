@@ -1,8 +1,11 @@
 // The host as the user would see it, offscreen (test/lib/page-app - nothing on the screen), with the stand-ins and a
-// temp data folder: the small widget (one ☰) opens the settings; the settings list the add-ons with their permissions
-// (only public add-ons - user 2026-11-30: no private channel); 설치 shows its steps (download · verify · unpack ·
-// register) and ends 설치됨; 켜기 · 끄기 · 삭제 the same; the demo badge; the host's
-// memory (the user's starting point - PC load). Pictures of each.
+// temp data folder: the small widget (one ☰) opens 확장 프로그램 - laid out like VS Code's extensions view (user
+// 2026-12-01): 설치됨 n / 사용 가능 n (they fold), a card each - name, version or ↑ new one, one line, ⚙ or 설치; 꺼짐 and
+// dimmed when off, ⚠ with why when a job failed, no result line (the app log keeps them). 설치 shows its steps on a thin
+// bar (download · verify · unpack · register); ⚙ is the shared menu - 켜기 끔|켬 · 업데이트 → v… · 권한 · 삭제… ·
+// 데이터 지우기 (picked here through main.js gearAct, as the menu does); ↻ reads the list again. Only public add-ons
+// (user 2026-11-30: no private channel); the demo badge; the host's memory (the user's starting point - PC load).
+// Pictures of each.
 'use strict';
 
 const { app, BrowserWindow, screen } = require('electron');
@@ -66,70 +69,103 @@ app.whenReady().then(async () => {
       settings && settings.getTitle());
     const js = (c) => settings.webContents.executeJavaScript(c);
     const shot = async (name) => { await wait(200); fs.writeFileSync(path.join(OUT, `${name}.png`), (await settings.webContents.capturePage()).toPNG()); };
-    const rows = () => js("[...document.querySelectorAll('.app')].map((c) => ({ id: c.dataset.id, state: c.querySelector('.state').textContent, buttons: [...c.querySelectorAll('button')].map((b) => [b.textContent, b.disabled]), job: (c.querySelector('.jobtext') || {}).textContent || null, result: (c.querySelector('.result') || {}).textContent || null, perms: [...c.querySelectorAll('.perm')].map((p) => p.textContent) }))");
+    // a card as the user reads it (user 2026-12-01: VS Code's extensions view) - its section, state, the words on it
+    const rows = () => js(`[...document.querySelectorAll('.app')].map((c) => {
+      let s = c.previousElementSibling; while (s && !s.classList.contains('sec')) s = s.previousElementSibling;
+      const q = (x) => c.querySelector(x);
+      return { id: c.dataset.id, sec: s && s.dataset.sec, state: c.dataset.state, off: c.classList.contains('off'),
+        name: q('.name').textContent, tag: q('.tag') ? q('.tag').textContent : null, warn: q('.warn') ? q('.warn').title : null,
+        ver: q('.ver') ? q('.ver').textContent : null, upd: q('.upd') ? q('.upd').textContent : null, summary: q('.l2').textContent,
+        install: q('.btn') ? [q('.btn').textContent, q('.btn').disabled] : null, gear: q('.gear') ? q('.gear').title : null,
+        job: q('.bar') ? q('.bar').title : null, verified: !!q('.verified') };
+    })`);
+    const secs = () => js("[...document.querySelectorAll('.sec')].map((s) => s.textContent)");
     let R = await rows();
     t.check('settings: the public add-ons (망호 스캐너 · 숙제도우미) and nothing else, no private-channel switch', JSON.stringify(R.map((r) => r.id)) === '["mangho-scanner","homework-helper"]', JSON.stringify(R.map((r) => r.id)));
-    t.check('...each with its permissions and 설치', R[0].perms.join('|') === '네트워크|게임 창 위 오버레이 창' && R.every((r) => r.state === '설치 안 됨' && r.buttons[0][0] === '설치'), JSON.stringify(R));
-    t.check('...the demo badge (stand-ins behind)', await js("!document.getElementById('demo').hidden && document.getElementById('demo').textContent === '시연'"));
+    t.check('the layout (user 2026-12-01): 설치됨 0 / 사용 가능 2, each card: name, its version, one line, 설치',
+      JSON.stringify(await secs()) === '["설치됨0","사용 가능2"]' && R.every((r) => r.sec === 'available' && r.state === 'available' && r.install[0] === '설치' && !r.install[1] && r.ver && r.summary && !r.gear),
+      JSON.stringify([await secs(), R]));
+    t.check('...no memory line, no ⓘ, no "나누지 않음" sentence, no result line', !(await js("!!document.getElementById('mem') || document.body.textContent.includes('나누지 않') || !!document.querySelector('.result, .perm')")));
+    t.check('...the demo badge (stand-ins behind), so no ✓ 서명 확인됨 (nothing signed here)', await js("!document.getElementById('demo').hidden && document.getElementById('demo').textContent === '시연'") && R.every((r) => !r.verified));
+    t.check('...↻ in the header: 목록 다시 읽기 · 마지막으로 읽음 …', /^목록 다시 읽기 · 마지막으로 읽음 /.test(await js("document.getElementById('refresh').title")), await js("document.getElementById('refresh').title"));
     await shot('settings-start');
 
-    // 설치: its steps show, then 설치됨
-    const press = (id, label) => js(`[...document.querySelector('.app[data-id="${id}"]').querySelectorAll('button')].find((b) => b.textContent.startsWith(${JSON.stringify(label)})).click()`);
-    await press('mangho-scanner', '설치');
+    // 설치: the steps on a thin bar in its card, then it moves to 설치됨, 꺼짐
+    const install = (id) => js(`document.querySelector('.app[data-id="${id}"] .btn').click()`);
+    await install('mangho-scanner');
     const seen = new Set();
     for (let i = 0; i < 60; i += 1) {
       await wait(60);
-      const r = (await rows())[0];
+      const r = (await rows()).find((x) => x.id === 'mangho-scanner');
       if (r.job) seen.add(r.job.replace(/ ·.*/, ''));
       if (i === 4) await shot('settings-installing');
-      if (r.result) break;
+      if (r.state !== 'available' && !r.job) break;
     }
     R = await rows();
-    t.check('설치: the steps shown as they go (설치 1/4 … 4/4)', ['설치 1/4', '설치 2/4', '설치 3/4', '설치 4/4'].every((s) => seen.has(s)), JSON.stringify([...seen]));
-    t.check('...ends 설치됨 v1.16.0 with 켜기 · 삭제, and "설치 끝"', /^설치됨 v/.test(R[0].state) && R[0].buttons.map((b) => b[0]).join(',') === '켜기,삭제' && R[0].result === '설치 끝', JSON.stringify(R[0]));
-    // updates are the host's (DESIGN §6-6): an older version installed -> 업데이트 on its row, the dot on the ☰
+    let S = R.find((x) => x.id === 'mangho-scanner');
+    t.check('설치: the steps on the card\'s bar as they go (설치 1/4 … 4/4)', ['설치 1/4', '설치 2/4', '설치 3/4', '설치 4/4'].every((s) => seen.has(s)), JSON.stringify([...seen]));
+    t.check('...then under 설치됨 1: 꺼짐 by its name, dimmed, its version, ⚙ (no 설치), no result line',
+      JSON.stringify(await secs()) === '["설치됨1","사용 가능1"]' && S.sec === 'installed' && S.state === 'off' && S.off && S.tag === '꺼짐' && /^\d/.test(S.ver) && !S.install && /켜기/.test(S.gear) && !S.warn,
+      JSON.stringify([await secs(), S]));
+    // ⚙ -> the overlays' shared menu, built for this add-on
+    await js(`document.querySelector('.app[data-id="mangho-scanner"] .gear').click()`);
+    await wait(500);
+    let GI = host.gearItems('mangho-scanner');
+    t.check('⚙ -> the shared menu: its name and version (idle dot), 켜기 끔|켬 (끔 on), its permissions as lines, 삭제…',
+      host.gearMenu() && host.gearMenu().isOpen() && GI[0].type === 'title' && GI[0].label === '망호 스캐너' && GI[0].dot === 'idle'
+      && GI[1].id === 'onoff' && GI[1].options.find((o) => o.on).id === 'off'
+      && GI.filter((x) => x.type === 'info').map((x) => x.label).join('|') === '권한 · 네트워크|권한 · 게임 창 위 오버레이 창'
+      && GI[GI.length - 1].id === 'remove' && GI[GI.length - 1].label === '삭제…' && !GI.some((x) => x.id === 'update'), JSON.stringify(GI));
+    host.gearMenu().close();
+    // updates are the host's (DESIGN §6-6): an older version installed -> ↑ on its card, 업데이트 in its ⚙, the dot on the ☰
     const reg = path.join(DATA, 'installed.json');
     const regNow = JSON.parse(fs.readFileSync(reg, 'utf8'));
     const realVersion = regNow['mangho-scanner'].version;
     regNow['mangho-scanner'].version = '0.0.1';
     fs.writeFileSync(reg, JSON.stringify(regNow));
-    await press('mangho-scanner', '켜기');
-    for (let i = 0; i < 30 && !((await rows())[0].result || '').startsWith('켜기'); i += 1) await wait(60);
+    host.gearAct('mangho-scanner', 'onoff', 'on');                     // (⚙ → 켜기 켬)
+    for (let i = 0; i < 30 && host.list().apps[0].job !== null || (i < 30 && !host.list().apps[0].running); i += 1) await wait(60);
+    await wait(200);
     R = await rows();
+    S = R.find((x) => x.id === 'mangho-scanner');
     // (the ☰ menu's own two windows - the menu and its click catcher - stay made after it closes: not counted)
-    const mine = () => wins().filter((w) => !/guide|menu\.html|^data:/.test(w.webContents.getURL()) && w.getTitle() !== 'menu catcher');
-    t.check('켜기 -> 켜짐 (the stand-in: no add-on loaded, no window opened)', R[0].state === '켜짐' && mine().length === 2, JSON.stringify([R[0], mine().map((w) => w.webContents.getURL().split('/').pop())]));
-    t.check('...an older version installed: 업데이트 → v… on its row', R[0].buttons.some((b) => b[0].startsWith('업데이트')), JSON.stringify(R[0]));
+    const mine = () => wins().filter((w) => !/guide|menu\.html|^data:/.test(w.webContents.getURL()) && !['menu catcher', 'menu'].includes(w.getTitle()));
+    t.check('켜기 켬 -> on: no 꺼짐, not dimmed (the stand-in: no add-on loaded, no window opened)', S.state === 'update' && !S.off && !S.tag && mine().length === 2,
+      JSON.stringify([S, mine().map((w) => w.webContents.getURL().split('/').pop())]));
+    GI = host.gearItems('mangho-scanner');
+    t.check('...an older version installed: "↑ <new>" in place of its version, 업데이트 → v… in its ⚙, the dot green',
+      S.upd === `↑ ${realVersion}` && !S.ver && GI.some((x) => x.id === 'update' && x.label === `업데이트 → v${realVersion}`) && GI[0].dot === 'ok', JSON.stringify([S, GI]));
     await shot('settings-on');
     await wait(300);
     const dotNow = await widget.webContents.executeJavaScript("[document.getElementById('dot').hidden, document.getElementById('menu').title]");
     t.check('...the widget: a dot on the ☰ (its tooltip says 애드온 업데이트 1), the menu: 확장 프로그램 · 업데이트 1',
       !dotNow[0] && /애드온 업데이트 1/.test(dotNow[1]) && host.menuItems()[1].label === '확장 프로그램 · 업데이트 1', JSON.stringify([dotNow, host.menuItems()[1]]));
     fs.writeFileSync(path.join(OUT, 'widget-update.png'), (await widget.webContents.capturePage()).toPNG());
-    await press('mangho-scanner', '업데이트');
-    for (let i = 0; i < 60 && !((await rows())[0].result || '').startsWith('업데이트'); i += 1) await wait(60);
-    R = await rows();
-    t.check('업데이트 -> the list\'s version, still 켜짐, the dot gone',
-      JSON.parse(fs.readFileSync(reg, 'utf8'))['mangho-scanner'].version === realVersion && R[0].state === '켜짐'
-      && (await widget.webContents.executeJavaScript("document.getElementById('dot').hidden")), JSON.stringify(R[0]));
-    fs.writeFileSync(path.join(OUT, 'widget-on.png'), (await widget.webContents.capturePage()).toPNG());
-    await press('mangho-scanner', '끄기');
+    host.gearAct('mangho-scanner', 'update');
+    for (let i = 0; i < 60 && JSON.parse(fs.readFileSync(reg, 'utf8'))['mangho-scanner'].version !== realVersion; i += 1) await wait(60);
     await wait(400);
-    t.check('끄기 -> 설치됨 again', /^설치됨/.test((await rows())[0].state));
+    S = (await rows()).find((x) => x.id === 'mangho-scanner');
+    t.check('업데이트 -> the list\'s version on the card, still on, the dot gone',
+      JSON.parse(fs.readFileSync(reg, 'utf8'))['mangho-scanner'].version === realVersion && S.state === 'on' && S.ver === realVersion && !S.upd
+      && (await widget.webContents.executeJavaScript("document.getElementById('dot').hidden")), JSON.stringify(S));
+    fs.writeFileSync(path.join(OUT, 'widget-on.png'), (await widget.webContents.capturePage()).toPNG());
+    host.gearAct('mangho-scanner', 'onoff', 'off');
+    await wait(500);
+    t.check('켜기 끔 -> 꺼짐 again', (await rows()).find((x) => x.id === 'mangho-scanner').state === 'off');
     // 삭제 asks first: the confirm card (its data box off unless ticked) - 취소 leaves it installed, 삭제 removes
     const card = async () => { for (let i = 0; i < 40; i += 1) { const w = wins().find((x) => /confirm\.html$/.test(x.webContents.getURL())); if (w && !w.webContents.isLoading()) return w; await wait(60); } return null; };
-    await press('mangho-scanner', '삭제');
+    host.gearAct('mangho-scanner', 'remove');
     let c = await card();
     const cm = c && await c.webContents.executeJavaScript("({ check: !document.getElementById('checkrow').hidden, on: document.getElementById('check').checked, label: document.getElementById('checklabel').textContent, yes: document.getElementById('yes').textContent })");
-    t.check('삭제 -> the confirm card first, with "data too" unticked', !!cm && cm.check && !cm.on && /데이터/.test(cm.label), JSON.stringify(cm));
+    t.check('⚙ 삭제… -> the confirm card first, with "data too" unticked', !!cm && cm.check && !cm.on && /데이터/.test(cm.label), JSON.stringify(cm));
     if (c) await c.webContents.executeJavaScript("document.getElementById('no').click()");
     await wait(500);
-    t.check('...취소 -> still installed', /^설치됨/.test((await rows())[0].state));
-    await press('mangho-scanner', '삭제');
+    t.check('...취소 -> still installed', (await rows()).find((x) => x.id === 'mangho-scanner').sec === 'installed');
+    host.gearAct('mangho-scanner', 'remove');
     c = await card();
     if (c) await c.webContents.executeJavaScript("document.getElementById('yes').click()");
-    for (let i = 0; i < 30 && !((await rows())[0].result || '').startsWith('삭제'); i += 1) await wait(60);
-    t.check('삭제 -> 설치 안 됨', (await rows())[0].state === '설치 안 됨');
+    for (let i = 0; i < 30 && (await rows()).find((x) => x.id === 'mangho-scanner').sec !== 'available'; i += 1) await wait(60);
+    t.check('삭제 -> back under 사용 가능 with 설치', (await rows()).find((x) => x.id === 'mangho-scanner').state === 'available');
     t.check('the stand-ins touched nothing but the host\'s settings (installed.json, host.json, its own folders)',
       fs.readdirSync(DATA).every((f) => ['installed.json', 'host.json', 'host', 'appdata', 'appdata-electron'].includes(f)), JSON.stringify(fs.readdirSync(DATA)));
     t.check('...no private-channel switch anywhere in the settings', !(await js("!!document.getElementById('private') || document.body.textContent.includes('비공개')")));
@@ -139,6 +175,25 @@ app.whenReady().then(async () => {
     const logged = host.logRecent().filter((e) => e.src === 'mangho-scanner').map((e) => e.msg);
     t.check('...the app log: 설치 · 켜기 · 업데이트 · 끄기 · 삭제, each with how it ended',
       ['설치 끝', '켜기 끝', '업데이트 끝', '끄기 끝', '삭제 끝'].every((m) => logged.includes(m)), JSON.stringify(logged));
+
+    // a failed job: ⚠ by its name with why (a success says nothing - the app log keeps both). 켜기 on one not installed:
+    // the stand-in runtime refuses it inside the job, so the result is recorded
+    await host.act('on', 'homework-helper');
+    await wait(300);
+    S = (await rows()).find((x) => x.id === 'homework-helper');
+    t.check('a job that failed: ⚠ by the name, its tooltip "켜기 안 됨 — why"', !!S.warn && /^켜기 안 됨 — ./.test(S.warn), JSON.stringify(S));
+    await shot('settings-warn');
+
+    // the sections fold (kept for the next time)
+    await js("document.querySelector('.sec[data-sec=\"available\"]').click()");
+    await wait(200);
+    t.check('사용 가능 folds: its cards hidden, its count kept', (await rows()).every((r) => r.sec !== 'available') && (await secs())[1] === '사용 가능2', JSON.stringify(await secs()));
+    await js("document.querySelector('.sec[data-sec=\"available\"]').click()");
+    await wait(200);
+
+    // ↻: the list read again (the stand-in reads its file), the time in its tooltip
+    t.check('↻ -> the host reads the list again', (await js("window.host.do('refresh')")) === true);
+    await wait(300);
 
     // ---- 부팅 시 자동 실행 (user 2026-12-01, shared/autostart.js) - in the ☰ menu: this source copy -> greyed, nothing written
     const bootBtn = () => host.menuItems().find((x) => x.type === 'bar').buttons.find((b) => b.id === 'autostart');
@@ -155,33 +210,34 @@ app.whenReady().then(async () => {
     t.check('...아니오 -> the entry gone, the menu says 아니오', items().length === 0 && bootBtn().on === false, JSON.stringify(items()));
     delete process.env.MOBINGI_ADDON_PRETEND_INSTALLED;
 
-    // ---- 데이터 지우기 (user 2026-12-01): a removed add-on whose data is still there -> its own button, asked first
+    // ---- 데이터 지우기 (user 2026-12-01): a removed add-on whose data is still there -> ⚙ beside its 설치, asked first
     const left = path.join(DATA, 'addon-data', 'mangho-scanner');
     fs.mkdirSync(left, { recursive: true });
     fs.writeFileSync(path.join(left, 'overlay.json'), 'x'.repeat(2048));
     await js('draw()');
     await wait(300);
     R = await rows();
-    t.check('a removed add-on with its data left: "데이터 지우기 · 2KB" on its row (설치 as before)',
-      R[0].state === '설치 안 됨' && R[0].buttons.some((b) => b[0] === '데이터 지우기 · 2KB') && R[0].buttons[0][0] === '설치', JSON.stringify(R[0]));
-    t.check('...none on a row without data left', !R[1].buttons.some((b) => b[0].startsWith('데이터 지우기')), JSON.stringify(R[1]));
+    S = R.find((x) => x.id === 'mangho-scanner');
+    t.check('a removed add-on with its data left: ⚙ beside 설치 ("데이터 지우기 (2KB)"), its menu: 데이터 지우기 (2KB)',
+      S.state === 'available' && S.install[0] === '설치' && S.gear === '데이터 지우기 (2KB)' && host.gearItems('mangho-scanner').some((x) => x.id === 'purge' && x.label === '데이터 지우기 (2KB)'), JSON.stringify(S));
+    t.check('...no ⚙ on a card without data left', !R.find((x) => x.id === 'homework-helper').gear, JSON.stringify(R));
     await shot('settings-leftover');
-    const shownCard = async () => { for (let i = 0; i < 20; i += 1) { const c = wins().find((w) => /confirm\.html$/.test(w.webContents.getURL()) && w.isVisible()); if (c) return c; await wait(60); } return null; };
-    press('mangho-scanner', '데이터 지우기');
+    const shownCard = async () => { for (let i = 0; i < 20; i += 1) { const cc = wins().find((w) => /confirm\.html$/.test(w.webContents.getURL()) && w.isVisible()); if (cc) return cc; await wait(60); } return null; };
+    host.gearAct('mangho-scanner', 'purge');
     let lc = await shownCard();
-    t.check('...pressed: the confirm card (지우기 red)', !!lc && (await lc.webContents.executeJavaScript("[document.getElementById('yes').textContent, document.getElementById('yes').className]")).join('|').includes('지우기'), lc ? 'card' : 'no card');
+    t.check('...picked: the confirm card (지우기 red)', !!lc && (await lc.webContents.executeJavaScript("[document.getElementById('yes').textContent, document.getElementById('yes').className]")).join('|').includes('지우기'), lc ? 'card' : 'no card');
     await lc.webContents.executeJavaScript("document.getElementById('no').click()");
     await wait(300);
     t.check('...취소: the data stays', fs.existsSync(path.join(left, 'overlay.json')));
-    press('mangho-scanner', '데이터 지우기');
+    host.gearAct('mangho-scanner', 'purge');
     lc = await shownCard();
     await lc.webContents.executeJavaScript("document.getElementById('yes').click()");
     for (let i = 0; i < 30 && fs.existsSync(left); i += 1) await wait(60);
     await wait(300);
-    R = await rows();
-    t.check('...지우기: its data gone (the empty addon-data folder too), the button gone, "데이터 지우기 끝"',
-      !fs.existsSync(left) && !fs.existsSync(path.join(DATA, 'addon-data')) && !R[0].buttons.some((b) => b[0].startsWith('데이터 지우기')) && R[0].result === '데이터 지우기 끝', JSON.stringify(R[0]));
-    t.check('...in the app log too (데이터 지우기 끝); the cancelled one not', host.logRecent().filter((e) => e.src === 'mangho-scanner' && /데이터 지우기/.test(e.msg)).length === 1,
+    S = (await rows()).find((x) => x.id === 'mangho-scanner');
+    t.check('...지우기: its data gone (the empty addon-data folder too), its ⚙ gone',
+      !fs.existsSync(left) && !fs.existsSync(path.join(DATA, 'addon-data')) && !S.gear, JSON.stringify(S));
+    t.check('...in the app log too (데이터 지우기 끝); the cancelled one not', host.logRecent().filter((e) => e.src === 'mangho-scanner' && /데이터 지우기 끝/.test(e.msg)).length === 1,
       JSON.stringify(host.logRecent().filter((e) => e.src === 'mangho-scanner').map((e) => e.msg)));
 
     // ---- the ☰ on the side it hangs on (dock.js hpos): docked left / right -> that side, else the middle
