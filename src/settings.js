@@ -14,11 +14,24 @@ function button(label, cls, cmd, a, disabled, tip) {
   return b;
 }
 
+// no icon: the first letter of its name on the apps' blue rounded tile
+function letterTile(name) { return el('span', 'icon tile', [...String(name || '?')][0] || '?'); }
+
 function card(a) {
   const c = el('div', `app${a.ok ? '' : ' bad'}`);
   c.dataset.id = a.id;
   const top = el('div', 'top');
-  top.append(el('span', 'name', a.name), el('span', 'ver', `v${a.version}`));
+  // its icon (main.js iconFor: the installed copy's own, else the signed list's), else the name's first letter on the
+  // same tile (user 2026-12-01)
+  let ic;
+  if (a.icon) {
+    ic = document.createElement('img');
+    ic.className = 'icon';
+    ic.alt = '';
+    ic.src = a.icon;
+    ic.addEventListener('error', () => ic.replaceWith(letterTile(a.name)));
+  } else ic = letterTile(a.name);
+  top.append(ic, el('span', 'name', a.name), el('span', 'ver', `v${a.version}`));
   const st = a.running ? ['켜짐', 'on'] : a.update ? [`업데이트 있음 (설치 v${a.installed})`, 'upd'] : a.installed ? [`설치됨 v${a.installed}`, ''] : ['설치 안 됨', ''];
   top.append(el('span', `state ${st[1]}`, st[0]));
   c.append(top, el('div', 'summary', a.summary || ''));

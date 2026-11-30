@@ -89,6 +89,24 @@ def notice_version():
     return int(m.group(1))
 
 
+ICON_MAX = 8192
+
+
+def feed_icon():
+    """The app's icon for its add-on row in 모빙기 애드온's 확장 프로그램 (user 2026-12-01: in the signed latest.json, the
+    source in this repository): assets/icon.png at 64 x 64, a PNG data URI - over 8 KB stops the release."""
+    import base64
+    import io
+    from PIL import Image
+    im = Image.open(os.path.join(HERE, "assets", "icon.png")).convert("RGBA").resize((64, 64), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=True)
+    data = buf.getvalue()
+    if len(data) > ICON_MAX:
+        raise SystemExit("피드 아이콘이 %d바이트 — 8KB(%d)를 넘어 릴리스를 만들지 않음" % (len(data), ICON_MAX))
+    return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
+
+
 def make_icon():
     from PIL import Image
     src = Image.open(os.path.join(HERE, "assets", "icon.png")).convert("RGBA")
@@ -269,6 +287,8 @@ def main(argv):
             print("npm test 실패 — 릴리스를 만들지 않음:\n" + "\n".join(out.strip().splitlines()[-40:]))
             return 1
         print("  " + out.strip().splitlines()[-1])
+    # the feed's icon first: over the cap stops the release before anything is built (개발담당 2's order, 숙제도우미)
+    icon = feed_icon() if release else None
     make_icon()
     build = os.path.join(out_root, ".build")
     shutil.rmtree(build, ignore_errors=True)
@@ -306,6 +326,7 @@ def main(argv):
         "runtime": {"electron": electron_version()},
         "notice": {"version": nver, **asset(notice)},
         "assets": {"app": asset(appzip), "full": asset(full)},
+        "icon": icon,                 # (old updaters read only what they need: an extra key is left alone)
     }
     # the first-install zip again under a fixed name (user 2026-11-27): posts can link
     # releases/latest/download/<app>-full.zip and always hand out the newest build. Same bytes,

@@ -20,6 +20,20 @@ const FEEDS_REPO = 'feeds';
 const MAX_FEED = 1 << 20;
 const ID = /^[a-z0-9][a-z0-9-]{1,40}$/;
 
+// an add-on's icon as a feed gives it -> "data:image/png;base64,…" or null: a PNG (its 8-byte signature), at most ICON_MAX
+// bytes (build_dist.py makes 64 x 64, refuses over 8 KB) - the same checks for an installed one's assets/icon.png (pngData)
+const ICON_MAX = 8192;
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const isPng = (b, max) => Buffer.isBuffer(b) && b.length > PNG_SIG.length && b.length <= max && b.subarray(0, 8).equals(PNG_SIG);
+function iconOf(v) {
+  const m = typeof v === 'string' && /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/.exec(v);
+  if (!m || m[1].length > Math.ceil(ICON_MAX / 3) * 4) return null;
+  const b = Buffer.from(m[1], 'base64');
+  return isPng(b, ICON_MAX) ? v : null;
+}
+// a PNG file's bytes -> its data URI, or null (not a PNG, or over max)
+function pngData(b, max = 64 * 1024) { return isPng(b, max) ? `data:image/png;base64,${b.toString('base64')}` : null; }
+
 // create({ cacheFile, net (net.js), publicKey?, test? (the base URL net.js was given), electron? (the host's) })
 function create({ cacheFile, net, publicKey, test = null, electron = process.versions.electron }) {
   const url = (repo, rest) => (test ? `${test.replace(/\/?$/, '/')}${repo}/${rest}` : `https://github.com/${ORG}/${repo}/releases/${rest}`);
@@ -44,7 +58,10 @@ function create({ cacheFile, net, publicKey, test = null, electron = process.ver
       const a = j.assets && j.assets.app;
       if (!a || a.name !== `${id}-${j.version}-app.zip` || !(a.size > 0) || !/^[0-9a-f]{64}$/i.test(a.sha256 || '')) throw new Error('코드 zip 정보가 이상함');
       const notice = j.notice && Number.isInteger(j.notice.version) ? { version: j.notice.version, name: j.notice.name } : null;
-      return { ...base, version: j.version, notes: String(j.notes || ''), runtime: j.runtime || {}, notice,
+      // its icon (user 2026-12-01: in the signed latest.json, from its own repository - build_dist.py feed_icon): kept
+      // only a PNG within the size cap; anything else = none (the row draws a letter tile)
+      const icon = iconOf(j.icon);
+      return { ...base, version: j.version, notes: String(j.notes || ''), runtime: j.runtime || {}, notice, icon,
         asset: { name: a.name, size: a.size, sha256: a.sha256.toLowerCase(), url: url(rec.repo, `download/v${j.version}/${a.name}`) },
         digest: a.sha256.toLowerCase() };
     } catch (e) {
@@ -87,4 +104,4 @@ function create({ cacheFile, net, publicKey, test = null, electron = process.ver
   return { list, refresh, url };
 }
 
-module.exports = { create, ORG, FEEDS_REPO };
+module.exports = { create, ORG, FEEDS_REPO, iconOf, pngData, ICON_MAX };

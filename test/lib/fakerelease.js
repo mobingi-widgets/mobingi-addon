@@ -19,22 +19,31 @@ function create({ server, key, tmp }) {
     if (signedName) server.put(`${p}.minisig`, key.sign(server.files.get(p), signedName));
   };
   // an app's code zip: package.json + src/main.js (main = what the add-on runs when started)
-  function zip(id, version, main = `// ${id} ${version}\n`) {
+  // (iconFile: bytes put in as assets/icon.png - an app's own icon, as its build ships it)
+  function zip(id, version, main = `// ${id} ${version}\n`, iconFile = null) {
     const dir = fs.mkdtempSync(path.join(tmp || os.tmpdir(), `rel-${id}-`));
     fs.mkdirSync(path.join(dir, 'src'));
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: id, version, main: 'src/main.js' }));
     fs.writeFileSync(path.join(dir, 'src', 'main.js'), main);
+    const parts = ['package.json', 'src'];
+    if (iconFile) {
+      fs.mkdirSync(path.join(dir, 'assets'));
+      fs.writeFileSync(path.join(dir, 'assets', 'icon.png'), iconFile);
+      parts.push('assets');
+    }
     const out = path.join(dir, `${id}-${version}-app.zip`);
-    execFileSync(fs.existsSync(TAR) ? TAR : 'tar', ['-a', '-cf', out, '-C', dir, 'package.json', 'src'], { windowsHide: true });
+    execFileSync(fs.existsSync(TAR) ? TAR : 'tar', ['-a', '-cf', out, '-C', dir, ...parts], { windowsHide: true });
     return fs.readFileSync(out);
   }
-  // publish(id, version, { electron, main, zipBytes (to tamper), size (to lie) }) -> its latest.json
+  // publish(id, version, { electron, main, zipBytes (to tamper), size (to lie), icon (latest.json's "icon"), iconFile })
+  //   -> its latest.json
   function publish(id, version, o = {}) {
-    const z = o.zipBytes || zip(id, version, o.main);
+    const z = o.zipBytes || zip(id, version, o.main, o.iconFile);
     const name = `${id}-${version}-app.zip`;
     const feed = { schema: 1, app: id, version, pub_date: new Date().toISOString(), notes: `${id} ${version}`,
       runtime: { electron: o.electron || process.versions.electron || '45.3.1' },
       assets: { app: { name, size: o.size || z.length, sha256: o.sha256 || sha256(z) } } };
+    if (o.icon !== undefined) feed.icon = o.icon;
     put(`/${id}/download/v${version}/${name}`, z, name);
     put(`/${id}/latest/download/latest.json`, feed, 'latest.json');
     return feed;

@@ -168,6 +168,7 @@ function list() {
         job: jobs.get(a.id) || null, result: results.get(a.id) || null,
         // data left by a removed add-on (removed without ticking "데이터도 지우기"): its size, for 데이터 지우기
         leftover: !i ? leftoverOf(a.id) : null,
+        icon: iconFor(a, i),
       };
     }),
   };
@@ -207,6 +208,25 @@ function sizeOf(p) {
 }
 // -> bytes left by a removed add-on, or null (none)
 function leftoverOf(id) { return fs.existsSync(dataOf(id)) ? sizeOf(dataOf(id)) : null; }
+
+// a row's icon (user 2026-12-01 - the icons live in each add-on's own repository): installed -> its own assets/icon.png
+// in its folder (nothing fetched); else the one in its signed latest.json (the list, source-feed.js); none -> null
+// (settings.js draws the name's first letter on the same tile). The installed file is read once per change of it.
+const iconCache = new Map();          // file -> { mtime, data }
+function iconFor(a, inst) {
+  if (inst) {
+    const f = path.join(services.installer.dirOf(a.id), 'assets', 'icon.png');
+    try {
+      const st = fs.statSync(f);
+      const c = iconCache.get(f);
+      if (c && c.mtime === st.mtimeMs) return c.data || a.icon || null;
+      const data = require('./services/source-feed').pngData(fs.readFileSync(f));
+      iconCache.set(f, { mtime: st.mtimeMs, data });
+      if (data) return data;
+    } catch { /* no icon in it */ }
+  }
+  return a.icon || null;
+}
 
 async function act(cmd, id) {
   const entry = entries().apps.find((a) => a.id === id);
