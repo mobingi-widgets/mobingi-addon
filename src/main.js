@@ -72,7 +72,7 @@ const services = servicesLib.create({ dataDir: DATA, feedFile: FEED, ...(DEV_MOD
   beta: () => cfg.beta === true });
 const standalone = require('./services/standalone').create({ appData: REAL_APPDATA });
 const confirmUi = require('./confirm-ui').create({
-  zoom: () => 1, near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : null), avoid: () => [], title: 'mobingi-addon',
+  zoom: () => uiZoom(), near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : null), avoid: () => [], title: 'mobingi-addon',
   onClose: () => { if (settings && !settings.isDestroyed()) settings.focus(); },
 });
 // the list read again (the real feed; the stand-in reads its file every time); refreshing: the settings window's ↻ turns
@@ -135,7 +135,7 @@ function logLine(level, src, msg, detail) {
   try { return appLog().log(level, src, msg, detail); } catch { return null; }
 }
 function logCard(id) {
-  if (!logUi) logUi = applogUiLib.create({ log: appLog(), title: NAME, zoom: () => 1, near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : gameRectDip()), avoid: () => [] });
+  if (!logUi) logUi = applogUiLib.create({ log: appLog(), title: NAME, zoom: () => uiZoom(), near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : gameRectDip()), avoid: () => [] });
   logUi.open(id);
 }
 
@@ -157,7 +157,7 @@ function makeUpdateUi() {
       tell();
     },
     quit: () => { services.runtime.stopAll(); app.quit(); },
-    zoom: () => 1,
+    zoom: () => uiZoom(),
   });
 }
 const autostart = autostartLib.create({
@@ -332,13 +332,17 @@ function metrics() {
 // ---------------------------------------------------------------- the windows
 function openSettings() {
   if (settings && !settings.isDestroyed()) { settings.show(); settings.focus(); return; }
+  const z = uiZoom();
+  const a = screen.getPrimaryDisplay().workArea;
   settings = new BrowserWindow({
-    width: 560, height: 700, minWidth: 420, minHeight: 420, show: false, title: '확장 프로그램 — 모빙기 애드온', autoHideMenuBar: true,
+    width: Math.min(Math.round(560 * z), a.width), height: Math.min(Math.round(700 * z), a.height),
+    minWidth: Math.round(420 * z), minHeight: Math.round(420 * z), show: false, title: '확장 프로그램 — 모빙기 애드온', autoHideMenuBar: true,
     backgroundColor: '#16191f', webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
   // the layers (user 2026-11-30, docs/DESIGN.md §1-1): the host's dialogs above the widgets - raise() puts it back up
   settings.setAlwaysOnTop(true, 'screen-saver');
   settings.loadFile(path.join(__dirname, 'settings.html'));
+  settings.webContents.on('did-finish-load', () => settings.webContents.setZoomFactor(uiZoom()));
   settings.once('ready-to-show', () => { settings.show(); restack(); });
   settings.on('closed', () => { settings = null; });
 }
@@ -365,7 +369,17 @@ const { Tray, nativeImage } = require('electron');
 const REF_GAME_HEIGHT = 1080;
 const FAKE_GAME = process.env.MOBINGI_ADDON_FAKE_GAME || '';   // tests: "x,y,w,h" - no tracker, no tray
 const WDEFAULTS = { width: 132, align: 'right', dx: dockLib.GAP, fy: 0.12, valign: 'top', fyb: 0.9, scale: 100, noGame: 'hide', show: 'always', opacity: 1 };
-const W = () => ({ ...WDEFAULTS, ...(cfg.widget || {}) });
+// 배율 % (user 2026-12-01: "모니터 해상도에 따라 … 확대하거나 축소해서 쓰시는 유저") - the scanner's 배율 (same range,
+// steps, ☰ menu stepper): times the zoom that follows the game window's size for the ☰ and its menu; the host's other
+// windows (확장 프로그램, the cards: confirm, update, notice, app log) take it alone. Docked, the ☰ keeps its edge (dock.js:
+// m is DIP from the edge, the width grows away from it). No 글자 %: the ☰ has no reading text. Add-ons have their own.
+const SCALE = { min: 70, max: 150, step: 10 };
+const stepped = (v, r, def) => {
+  const n = v == null || v === '' ? NaN : Math.round(Number(v) / r.step) * r.step;
+  return Number.isFinite(n) ? Math.max(r.min, Math.min(r.max, n)) : def;
+};
+const W = () => { const c = { ...WDEFAULTS, ...(cfg.widget || {}) }; c.scale = stepped(c.scale, SCALE, 100); return c; };
+const uiZoom = () => W().scale / 100;
 const saveW = (p) => saveCfg({ widget: { ...(cfg.widget || {}), ...p } });
 
 let game = { found: false };
@@ -689,6 +703,7 @@ function menuItems() {
   items.push(...(uui ? uui.menuItems() : []));
   items.push({ type: 'toggle', id: 'early', label: '얼리 액세스 앱 체험하기', on: cfg.early === true,
     tip: '다듬는 중인 앱도 확장 프로그램 목록에 보임\n끄면 설치하지 않은 것만 숨김' });
+  items.push({ type: 'stepper', id: 'scale', label: '배율', value: W().scale, unit: '%', ...SCALE, tip: '☰·메뉴·확장 프로그램 창 전체 크기' });
   // 개발 모드: the host's own code changed - restarted (the add-ons switched on come back on)
   if (DEV_MODE) items.push({ type: 'item', id: 'host-restart', label: '호스트 다시 시작', tip: '호스트 코드를 고쳤을 때 · 켜 둔 애드온도 다시 켜짐' });
   items.push({ type: 'sep' });
@@ -707,9 +722,10 @@ function menuAct(id, opt) {
   if (id.startsWith('upd-')) return uui ? uui.menuAct(id) : false;
   switch (id) {
     case 'extensions': openSettings(); return false;
-    case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: 1, near: gameRectDip }); return false;
+    case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: uiZoom(), near: gameRectDip }); return false;
     case 'autostart': autostartFail = null; return autostart.set(opt === 'on');
     case 'applog': logCard(); return false;
+    case 'scale': setScale(opt); return true;
     case 'early': { const on = cfg.early !== true; setEarly(on); return !on; }   // (on: the card first - the menu closes; off: at once, stays)
     case 'quit': services.runtime.stopAll(); app.quit(); return false;
     case 'host-restart': if (DEV_MODE) { services.runtime.stopAll(); app.relaunch(); app.exit(0); } return false;
@@ -749,16 +765,27 @@ function gearAct(id, pick, opt) {
   return false;
 }
 let gearMenu = null;
-// r: the ⚙'s rect in the settings window's page (CSS px = DIP at its zoom 1)
+// r: the ⚙'s rect in the settings window's page (CSS px - DIP times the window's zoom, 배율)
 function openGear(id, r) {
   if (!settings || settings.isDestroyed() || !r) return false;
   if (!gearMenu) gearMenu = ctxLib.create();
+  const z = settings.webContents.getZoomFactor();
   const b = settings.getContentBounds();
-  const x = b.x + Number(r.x || 0);
-  const y = b.y + Number(r.y || 0);
-  gearMenu.open({ anchor: { x: x + Number(r.w || 0), y: y + Number(r.h || 0) + 2, right: true, top: y - 2 }, zoom: 1,
+  const x = b.x + Number(r.x || 0) * z;
+  const y = b.y + Number(r.y || 0) * z;
+  gearMenu.open({ anchor: { x: x + Number(r.w || 0) * z, y: y + (Number(r.h || 0) + 2) * z, right: true, top: y - 2 * z }, zoom: z,
     build: () => gearItems(id), act: (pick, opt) => gearAct(id, pick, opt) });
   return true;
+}
+
+// ☰ 배율: the ☰ at once (place); an open 확장 프로그램 window too (its size stays - the user's); the cards at their next
+// placing; an open ☰ menu stays as it is until it closes (it does not jump away from the pointer between steps)
+function setScale(v) {
+  const s = stepped(v, SCALE, W().scale);
+  if (s === W().scale) return;
+  saveW({ scale: s });
+  place();
+  if (settings && !settings.isDestroyed()) settings.webContents.setZoomFactor(s / 100);
 }
 
 // 얼리 액세스 앱 체험하기: on only through the card (what it means, then 켜기); off at once
@@ -825,7 +852,7 @@ ipcMain.handle('host', (e, cmd, arg) => {
   if (cmd === 'quit') { services.runtime.stopAll(); app.quit(); return true; }
   if (cmd === 'upd') { const keep = uui ? uui.menuAct(String(arg || '')) : false; tell(); return keep; }
   if (cmd === 'applog') { logCard(); return true; }
-  if (cmd === 'notice') { consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: 1, near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : gameRectDip()) }); return true; }
+  if (cmd === 'notice') { consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: uiZoom(), near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : gameRectDip()) }); return true; }
   if (cmd === 'autostart') { autostartFail = null; const ok = autostart.set(!!arg); tell(); return ok; }
   return act(cmd, arg);
 });
@@ -846,7 +873,7 @@ if (!app.requestSingleInstanceLock()) {
     if ((cfg.notice || 0) < noticeV) {
       const guard = app.isPackaged && !DEV && uui.hasPrevious();
       const onShown = () => { if (!DEV) updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), app.getVersion()); };
-      const answer = await consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: guard ? 'guard' : 'ask', onShown, zoom: 1, seen: cfg.notice || 0 });
+      const answer = await consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: guard ? 'guard' : 'ask', onShown, zoom: uiZoom(), seen: cfg.notice || 0 });
       if (answer === 'rollback') { uui.rollback(); return; }
       if (answer !== true) { app.quit(); return; }
       saveCfg({ notice: noticeV, noticeAt: new Date().toISOString() });
@@ -879,4 +906,4 @@ if (!app.requestSingleInstanceLock()) {
 module.exports = { list, act, metrics, services, DATA, raise, logRecent: () => appLog().recent(), layers: () => lastStack, widgets: () => lastWidgets, menuItems, menuAct, openSettings, menu: () => ctx,
   gearItems, gearAct, gearMenu: () => gearMenu, refreshList,
   // (tests: the ☰'s position setting, and a message to its page as main would send it)
-  setWidget: (p) => { saveW(p); place(); }, toWidget: (o) => toWidget(o), widget: () => widget };
+  setWidget: (p) => { saveW(p); place(); }, toWidget: (o) => toWidget(o), widget: () => widget, settingsWin: () => settings };
