@@ -23,7 +23,12 @@ const applogUiLib = require('./shared/applog-ui');
 
 const ROOT = path.join(__dirname, '..');
 const HOST_VERSION = require(path.join(ROOT, 'package.json')).version;
-app.setName('mobingi-addon');
+// 개발 모드 (user 2026-12-01: the workspace's apps tried at once, without a beta release): MOBINGI_ADDON_DEV=1 on an
+// unpackaged run (the workspace's "모빙기 애드온 개발.bat") - never in an installed build. Its own name, data folder
+// (%APPDATA%\mobingi-addon-dev), single-instance lock and docking name: nothing shared with the installed host; the
+// workspace's app folders linked as add-ons (services/dev-link.js); "개발" on the ☰ menu's title line.
+const DEV_MODE = process.env.MOBINGI_ADDON_DEV === '1' && !app.isPackaged;
+app.setName(DEV_MODE ? 'mobingi-addon-dev' : 'mobingi-addon');
 // Chromium's native window occlusion: a window it takes for covered stops drawing - under a full-screen window that
 // takes the mouse (a menu's click catcher, the drag catcher of a 폭 · 높이 bar or a ☰ drag) the add-ons' overlays
 // "vanished" (user 2026-12-01, every add-on: "사이즈 그립을 선택하여 크기가 조절될 때 갑자기 사라지는 현상"). The
@@ -31,7 +36,7 @@ app.setName('mobingi-addon');
 // switch is read once, here, before the app is ready. Off, always, as in each overlay.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 if (process.env.MOBINGI_ADDON_APPDATA) app.setPath('appData', process.env.MOBINGI_ADDON_APPDATA);
-const DATA = process.env.MOBINGI_ADDON_DATA || path.join(app.getPath('appData'), 'mobingi-addon');
+const DATA = process.env.MOBINGI_ADDON_DATA || path.join(app.getPath('appData'), DEV_MODE ? 'mobingi-addon-dev' : 'mobingi-addon');
 app.setPath('userData', path.join(DATA, 'host'));
 const FEED = process.env.MOBINGI_ADDON_FEED || path.join(ROOT, 'feeds', 'apps.local.json');
 const CFG = path.join(DATA, 'host.json');
@@ -63,7 +68,7 @@ globalThis.fetch = (url, opts) => {
 };
 
 // (beta: the host's 베타 받기 - the add-ons' pre-releases too, user 2026-12-01)
-const services = servicesLib.create({ dataDir: DATA, feedFile: FEED, delay: Number(process.env.MOBINGI_ADDON_DELAY || 350), fetch: realFetch,
+const services = servicesLib.create({ dataDir: DATA, feedFile: FEED, ...(DEV_MODE ? { impl: 'dev' } : {}), delay: Number(process.env.MOBINGI_ADDON_DELAY || 350), fetch: realFetch,
   beta: () => cfg.beta === true });
 const standalone = require('./services/standalone').create({ appData: REAL_APPDATA });
 const confirmUi = require('./confirm-ui').create({
@@ -186,6 +191,7 @@ function list() {
       return {
         id: a.id, name: a.name, summary: a.summary, version: a.version, beta: !!a.beta,      // (beta: a pre-release, 베타 받기)
         early: !!a.early,                                                                    // (early: 얼리 액세스 badge)
+        link: !!(i && i.link), dev: !!a.dev,                                                 // (개발 모드: linked to its working tree)
         minHost: a.min_host, main: a.main,
         permissions: (a.permissions || []).map((p) => ({ id: p, label: catalog.PERMISSIONS[p] })), hosts: a.hosts || [],
         ok: a.ok, why: a.why, installed: i ? i.version : null, enabled: !!(i && i.enabled),
@@ -292,6 +298,16 @@ async function act(cmd, id) {
       const r = await runtime.start(entry, { onStep });
       if (r.ok) { installer.setEnabled(id, true); toFront(id); }
       return r;
+    });
+  }
+  if (cmd === 'reload') {
+    // 개발 모드: a linked add-on's code read again from its working tree
+    if (!(installer.installed()[id] || {}).link) return { ok: false, why: '연결 설치된 애드온만' };
+    return job(id, cmd, async (onStep) => {
+      const was = runtime.state(id).running;
+      if (was) await runtime.stop(id);
+      if (!was) return { ok: true, note: '꺼져 있음 — 켤 때 새 코드' };
+      return runtime.start(entry, { onStep });
     });
   }
   if (cmd === 'off') {
@@ -583,7 +599,7 @@ function openWidget() {
     set: (on) => { interactive = on; widget.setIgnoreMouseEvents(!on, { forward: true }); },
   });
   dock = dockLib.create({
-    win: widget, name: FAKE_GAME ? 'mobingi-addon-test' : 'mobingi-addon', title: 'mobingi-addon',
+    win: widget, name: FAKE_GAME ? 'mobingi-addon-test' : DEV_MODE ? 'mobingi-addon-dev' : 'mobingi-addon', title: 'mobingi-addon',
     gameRect: gameRectDip, appMode: () => appMode, valign: () => W().valign, dock: () => W().dock,
     cursor: () => screen.getCursorScreenPoint(),
     onState: (s) => toWidget({ type: 'movemode', ...s }),
@@ -662,7 +678,7 @@ function createTray() {
 function menuItems() {
   const st = widgetState();
   const items = [];
-  items.push({ type: 'title', label: NAME, dot: st.running ? 'ok' : 'idle',
+  items.push({ type: 'title', label: DEV_MODE ? `${NAME} · 개발` : NAME, dot: st.running ? 'ok' : 'idle',
     value: st.running ? `애드온 ${st.running}개 켜짐` : st.installed ? `애드온 ${st.installed}개 · 꺼짐` : '애드온 없음' });
   items.push({ type: 'item', id: 'extensions', label: st.updates ? `확장 프로그램 · 업데이트 ${st.updates}` : '확장 프로그램',
     tip: '애드온 설치 · 업데이트 · 켜기 · 끄기 · 삭제' });
@@ -670,6 +686,8 @@ function menuItems() {
   items.push(...(uui ? uui.menuItems() : []));
   items.push({ type: 'toggle', id: 'early', label: '얼리 액세스 앱 체험하기', on: cfg.early === true,
     tip: '다듬는 중인 앱도 확장 프로그램 목록에 보임\n끄면 설치하지 않은 것만 숨김' });
+  // 개발 모드: the host's own code changed - restarted (the add-ons switched on come back on)
+  if (DEV_MODE) items.push({ type: 'item', id: 'host-restart', label: '호스트 다시 시작', tip: '호스트 코드를 고쳤을 때 · 켜 둔 애드온도 다시 켜짐' });
   items.push({ type: 'sep' });
   items.push({
     type: 'bar', end: { id: 'quit', icon: 'power', text: '종료', label: '호스트 끄기', tip: '켜 둔 애드온까지 모두 끕니다' },
@@ -691,6 +709,7 @@ function menuAct(id, opt) {
     case 'applog': logCard(); return false;
     case 'early': { const on = cfg.early !== true; setEarly(on); return !on; }   // (on: the card first - the menu closes; off: at once, stays)
     case 'quit': services.runtime.stopAll(); app.quit(); return false;
+    case 'host-restart': if (DEV_MODE) { services.runtime.stopAll(); app.relaunch(); app.exit(0); } return false;
     default: return false;
   }
 }
@@ -715,13 +734,15 @@ function gearItems(id) {
     for (const p of a.permissions) items.push({ type: 'info', label: `권한 · ${p.label}`, tip: p.id === 'net' && a.hosts.length ? `접속하는 곳: ${a.hosts.join(', ')}` : '' });
   }
   items.push({ type: 'sep' });
-  items.push({ type: 'item', id: 'remove', label: '삭제…', disabled: busy });
+  // 개발 모드, a linked one: its working tree loaded again (off, its modules dropped, on - if it was on)
+  if (a.link) items.push({ type: 'item', id: 'reload', label: '다시 불러오기', disabled: busy, tip: '작업 트리의 코드를 다시 읽음 (켜져 있으면 껐다 켬)' });
+  items.push({ type: 'item', id: 'remove', label: a.link ? '연결 끊기…' : '삭제…', disabled: busy });
   return items;
 }
 // -> keep the menu open? (a pick starts the job - its progress shows on the card)
 function gearAct(id, pick, opt) {
   if (pick === 'onoff') act(opt === 'on' ? 'on' : 'off', id);
-  else if (['update', 'remove', 'purge'].includes(pick)) act(pick, id);
+  else if (['update', 'remove', 'purge', 'reload'].includes(pick)) act(pick, id);
   return false;
 }
 let gearMenu = null;

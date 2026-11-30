@@ -30,6 +30,15 @@ function create({ dataDir, feedFile, impl = process.env.MOBINGI_ADDON_IMPL || 'f
     const runtime = require('./runtime-stub').create({ delay, installed: () => installer.installed() });
     return { impl: 'stub', source, installer, runtime };
   }
+  // 개발 모드: the workspace's app folders linked (dev-link.js) - never in a packaged build (it throws there)
+  if (impl === 'dev') {
+    const packaged = !!(require('electron').app || {}).isPackaged;
+    const link = require('./dev-link');
+    const source = link.source({ packaged });
+    const installer = link.linker({ dataDir, packaged });
+    const runtime = require('./runtime-inprocess').create({ dirOf: installer.dirOf, dataOf });
+    return { impl, source, installer, runtime };
+  }
   if (impl === 'local') {
     const source = require('./source-local').create({ file: feedFile });
     const installer = require('./installer-local').create({ dataDir });
