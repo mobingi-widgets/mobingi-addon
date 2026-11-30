@@ -309,12 +309,15 @@ function kindOf(w) {
   try { url = w.webContents.getURL(); } catch { /* not loaded */ }
   if (/[\\/]toast\.html([?#]|$)/i.test(url)) return 'toast';
   if (/[\\/]menu\.html([?#]|$)/i.test(url) || o.title === 'menu catcher') return 'menu';
+  // the drag catcher (shared/dock.js, a ☰ / 폭 · 높이 drag): just under the widgets - its overlay stays above it (user
+  // 2026-12-01: taken for a dialog, it went over every add-on's overlay while a bar was dragged)
+  if (o.title === 'drag catcher') return 'catcher';
   if (o.focusable === false) return 'overlay';
   return 'dialog';
 }
 // -> { overlay, toast, dialog, menu }: each running add-on's shown windows, oldest first (a catcher before its menu)
 function layers() {
-  const out = { overlay: [], toast: [], dialog: [], menu: [] };
+  const out = { overlay: [], toast: [], dialog: [], menu: [], catcher: [] };
   for (const a of addons.values()) {
     if (!a.running) continue;
     for (const w of a.windows) if (!w.isDestroyed() && w.isVisible()) out[kindOf(w)].push(w);

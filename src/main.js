@@ -24,6 +24,12 @@ const applogUiLib = require('./shared/applog-ui');
 const ROOT = path.join(__dirname, '..');
 const HOST_VERSION = require(path.join(ROOT, 'package.json')).version;
 app.setName('mobingi-addon');
+// Chromium's native window occlusion: a window it takes for covered stops drawing - under a full-screen window that
+// takes the mouse (a menu's click catcher, the drag catcher of a 폭 · 높이 bar or a ☰ drag) the add-ons' overlays
+// "vanished" (user 2026-12-01, every add-on: "사이즈 그립을 선택하여 크기가 조절될 때 갑자기 사라지는 현상"). The
+// overlays turn it off themselves (their main.js) - but inside this host theirs comes after the start, too late: the
+// switch is read once, here, before the app is ready. Off, always, as in each overlay.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 if (process.env.MOBINGI_ADDON_APPDATA) app.setPath('appData', process.env.MOBINGI_ADDON_APPDATA);
 const DATA = process.env.MOBINGI_ADDON_DATA || path.join(app.getPath('appData'), 'mobingi-addon');
 app.setPath('userData', path.join(DATA, 'host'));
@@ -328,6 +334,13 @@ function openSettings() {
 // user 2026-11-30) (no lock: user 2026-12-01 - it is the ☰ alone), click-through from the cursor (hitpoll.js).
 const dockLib = require('./shared/dock');
 const ctxLib = require('./shared/ctxmenu');
+// the layers put right only where they are wrong (user 2026-12-01: the flicker - "diff 만 위계를 조절"): restackNow's
+// moves are recorded, gamewin.ps1 "zorder" says the real order, only what is out of place moves (shared/zorder.js);
+// every real move inside the runtime's quietly (an add-on window moved must not start another restack)
+const zorder = require('./shared/zorder').create({
+  ask: (id, hwnds) => { if (!tracker.proc || !tracker.proc.stdin || !tracker.proc.stdin.writable) return false; tracker.proc.stdin.write(`zorder ${id} ${hwnds.join(',')}\n`); return true; },
+  wrap: (fn) => { const rt = services.runtime; if (rt.quietly) rt.quietly(fn); else fn(); },
+});
 const hitpoll = require('./shared/hitpoll');
 const nogameLib = require('./shared/nogame');
 const { spawn } = require('child_process');
@@ -467,23 +480,24 @@ function restackNow() {
   const names = [];
   for (const id of widgetOrder()) {
     if (id === 'host') {
-      if (widget && !widget.isDestroyed() && widget.isVisible() && !appMode) { widget.setAlwaysOnTop(true, 'screen-saver'); wins.push(widget); names.push('host'); }
+      if (widget && !widget.isDestroyed() && widget.isVisible() && !appMode) { wins.push(widget); names.push('host'); }
     } else if (rt.widgetsOf) {
       for (const w of rt.widgetsOf(id)) { wins.push(w); names.push(`${id}:${w.getTitle()}`); }
     }
   }
-  const L = rt.layers ? rt.layers() : { toast: [], dialog: [], menu: [] };
+  const L = rt.layers ? rt.layers() : { toast: [], dialog: [], menu: [], catcher: [] };
   const card = confirmUi.window();                         // (the 삭제 card: over the settings it was asked from)
   const mine = [settings, card].filter((w) => w && !w.isDestroyed() && w.isVisible());
   const order = [...L.toast, ...mine, ...L.dialog, ...L.menu];
   const hostDialogs = () => { for (const d of [uui, consent, logUi]) if (d && d.keepTop) d.keepTop(); };
   const move = () => {
-    for (const w of wins) { try { if (!w.isDestroyed()) w.moveTop(); } catch { /* gone */ } }
+    // (a drag catcher - an add-on's ☰ / 폭 · 높이 drag - first: every widget above it, as dock.js has it standalone)
+    for (const w of [...(L.catcher || []), ...wins]) { try { if (!w.isDestroyed()) { if (w === widget) w.setAlwaysOnTop(true, 'screen-saver'); w.moveTop(); } } catch { /* gone */ } }
     for (const w of [...L.toast, ...mine]) { try { if (!w.isDestroyed()) { w.setAlwaysOnTop(true, 'screen-saver'); w.moveTop(); } } catch { /* gone */ } }
     hostDialogs();                       // the update window, the notice (with the settings: under the add-ons' dialogs)
     for (const w of [...L.dialog, ...L.menu]) { try { if (!w.isDestroyed()) { w.setAlwaysOnTop(true, 'screen-saver'); w.moveTop(); } } catch { /* gone */ } }
   };
-  if (rt.quietly) rt.quietly(move); else move();
+  zorder.arrange(move);                  // (recorded; only what is out of place really moves - in quietly)
   lastStack = order.map((w) => (w === settings ? 'settings' : w === card ? 'confirm' : `${rt.kindOf ? rt.kindOf(w) : '?'}:${w.getTitle()}`));
   lastWidgets = names;
 }
@@ -614,6 +628,7 @@ function startTracker() {
       try { obj = JSON.parse(line); } catch { continue; }
       if (obj.type === 'keys') { dragKeys.feed(obj); continue; }      // (during a drag: the button and Esc)
       if (obj.type === 'front') { refocus.done(); continue; }          // (the game put in front after a drag)
+      if (obj.type === 'zorder') { zorder.reply(obj); continue; }       // (the windows' real order: shared/zorder.js)
       game = obj;
       lines += 1;
       if (noGame) noGame.tick(game.found);

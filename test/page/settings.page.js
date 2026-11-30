@@ -35,6 +35,10 @@ const host = require('../../src/main.js');
 app.whenReady().then(async () => {
   try {
     await wait(800);
+    // the add-ons' overlays must keep drawing under a full-screen catcher (a menu's, a 폭 · 높이 drag's) - the host turns
+    // Chromium's window occlusion off before ready (user 2026-12-01: every add-on vanished while a bar was dragged)
+    t.check('Chromium window occlusion off in the host (disable-features: CalculateNativeWinOcclusion)',
+      /(^|,)CalculateNativeWinOcclusion(,|$)/.test(app.commandLine.getSwitchValue('disable-features')), app.commandLine.getSwitchValue('disable-features'));
     // (dock.js's guide window - made at the start, shown only while dragging, as in the other overlays - is not counted)
     const wins = () => BrowserWindow.getAllWindows().filter((w) => !/guide\.html$/.test(w.webContents.getURL()));
     const g = screen.screenToDipRect(null, { x: 100, y: 100, width: 1280, height: 720 });     // the made-up game window, in DIP
