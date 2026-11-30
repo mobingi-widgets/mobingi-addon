@@ -187,6 +187,11 @@ app.whenReady().then(async () => {
     t.check('a job that failed: ⚠ by the name, its tooltip "켜기 안 됨 — why"', !!S.warn && /^켜기 안 됨 — ./.test(S.warn), JSON.stringify(S));
     await shot('settings-warn');
 
+    // a pre-release in the list (the host's 베타 받기 on, aa016ab): a small 베타 after its version, why in its tooltip
+    const bt = await js(`(() => { const c = card({ ...${JSON.stringify(host.list().apps[1])}, version: '9.0.0-beta.1', beta: true });
+      const b = c.querySelector('.betatag'); return b ? [b.textContent, b.title, b.previousElementSibling.className] : null; })()`);
+    t.check('a beta in the list: "베타" after its version, its tooltip says why it shows', !!bt && bt[0] === '베타' && /베타 받기/.test(bt[1]) && /ver|upd/.test(bt[2]), JSON.stringify(bt));
+
     // the sections fold (kept for the next time)
     await js("document.querySelector('.sec[data-sec=\"available\"]').click()");
     await wait(200);
