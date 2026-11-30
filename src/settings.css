@@ -37,8 +37,6 @@ main { padding: 10px 16px 16px; }
 .result { font-size: 11px; margin-top: 4px; } .result.ok { color: var(--teal); } .result.bad { color: var(--red); }
 .opts { margin-top: 12px; }
 .switch { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
-.history { margin: 0; padding-left: 18px; font-size: 12px; color: var(--dim); }
-.history .ok { color: var(--teal); } .history .bad { color: var(--red); }
 .foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .foot .btn { margin-left: auto; white-space: nowrap; }
 /* the add-on's icon (its own, or the list's), else its first letter on the apps' blue rounded tile (user 2026-12-01) */

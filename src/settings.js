@@ -86,12 +86,6 @@ async function draw() {
   $('error').hidden = !L.error;
   $('error').textContent = L.error || '';
   $('apps').replaceChildren(...L.apps.map(card));
-  $('history').replaceChildren(...L.history.map((h) => {
-    const li = el('li');
-    li.append(`${new Date(h.at).toTimeString().slice(0, 8)} ${h.id} ${WORDS[h.cmd] || h.cmd} `, el('span', h.ok ? 'ok' : 'bad', h.ok ? '끝' : `안 됨 — ${h.why || ''}`));
-    return li;
-  }));
-  if (!L.history.length) $('history').append(el('li', 'dim', '없음'));
   // 부팅 시 자동 실행 (shared/autostart.js button): greyed in a source copy - it never registers
 }
 

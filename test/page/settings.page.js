@@ -134,8 +134,11 @@ app.whenReady().then(async () => {
       fs.readdirSync(DATA).every((f) => ['installed.json', 'host.json', 'host', 'appdata', 'appdata-electron'].includes(f)), JSON.stringify(fs.readdirSync(DATA)));
     t.check('...no private-channel switch anywhere in the settings', !(await js("!!document.getElementById('private') || document.body.textContent.includes('비공개')")));
 
-    const h = await js("[...document.querySelectorAll('#history li')].map((l) => l.textContent)");
-    t.check('최근 작업: what was done, newest first', h.length >= 4 && /mangho-scanner 삭제 끝/.test(h[0]), JSON.stringify(h));
+    // 최근 작업 is gone from this window (user 2026-12-01): what was done is in the app log (☰ → 앱 로그 보기)
+    t.check('no 최근 작업 in 확장 프로그램 (the app log has it)', !(await js("!!document.getElementById('history') || document.body.textContent.includes('최근 작업')")));
+    const logged = host.logRecent().filter((e) => e.src === 'mangho-scanner').map((e) => e.msg);
+    t.check('...the app log: 설치 · 켜기 · 업데이트 · 끄기 · 삭제, each with how it ended',
+      ['설치 끝', '켜기 끝', '업데이트 끝', '끄기 끝', '삭제 끝'].every((m) => logged.includes(m)), JSON.stringify(logged));
 
     // ---- 부팅 시 자동 실행 (user 2026-12-01, shared/autostart.js) - in the ☰ menu: this source copy -> greyed, nothing written
     const bootBtn = () => host.menuItems().find((x) => x.type === 'bar').buttons.find((b) => b.id === 'autostart');
@@ -178,6 +181,8 @@ app.whenReady().then(async () => {
     R = await rows();
     t.check('...지우기: its data gone (the empty addon-data folder too), the button gone, "데이터 지우기 끝"',
       !fs.existsSync(left) && !fs.existsSync(path.join(DATA, 'addon-data')) && !R[0].buttons.some((b) => b[0].startsWith('데이터 지우기')) && R[0].result === '데이터 지우기 끝', JSON.stringify(R[0]));
+    t.check('...in the app log too (데이터 지우기 끝); the cancelled one not', host.logRecent().filter((e) => e.src === 'mangho-scanner' && /데이터 지우기/.test(e.msg)).length === 1,
+      JSON.stringify(host.logRecent().filter((e) => e.src === 'mangho-scanner').map((e) => e.msg)));
 
     // ---- the ☰ on the side it hangs on (dock.js hpos): docked left / right -> that side, else the middle
     const align = () => widget.webContents.executeJavaScript("getComputedStyle(document.getElementById('root')).alignItems");

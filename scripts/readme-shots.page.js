@@ -47,9 +47,6 @@ app.on('window-all-closed', () => {});
     host.openSettings();                                           // (the ☰ menu's 확장 프로그램)
     await wait(1200);
     const settings = BrowserWindow.getAllWindows().find((w) => /settings\.html$/.test(w.webContents.getURL()));
-    // (example times in 최근 작업)
-    await settings.webContents.executeJavaScript(`document.getElementById('history').replaceChildren(Object.assign(document.createElement('li'), { textContent: '12:00:05 mangho-scanner 켜기 끝' }),
-        Object.assign(document.createElement('li'), { textContent: '12:00:02 mangho-scanner 설치 끝' }));`);
     await wait(400);
     fs.mkdirSync(IMG, { recursive: true });
     fs.writeFileSync(path.join(IMG, 'settings.png'), (await settings.webContents.capturePage()).toPNG());

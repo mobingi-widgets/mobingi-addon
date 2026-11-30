@@ -144,7 +144,6 @@ let widget = null;
 let settings = null;
 const jobs = new Map();         // id -> { cmd, step, n, of, text } while something runs on that add-on
 const results = new Map();      // id -> { cmd, ok, why, at } - the last one, shown on its row
-const history = [];             // the last few: { at, id, cmd, ok, why }
 
 function entries() { return services.source.list({ host: HOST_VERSION }); }
 
@@ -155,7 +154,6 @@ function list() {
     host: HOST_VERSION, impl: services.impl, error: c.error || null, updated: c.updated,
     autostart: autostart.button(), autostartFail,
     update: uui ? uui.menuItems()[0] : null,
-    history: history.slice(-6).reverse(),
     apps: c.apps.map((a) => {
       const i = inst[a.id] || null;
       const st = services.runtime.state(a.id);
@@ -191,8 +189,6 @@ async function job(id, cmd, fn) {
   const done = { cmd, ok: !!r.ok, why: r.why || null, note: r.note || null, at: new Date().toISOString() };
   if (!r.cancelled) logLine(r.ok ? 'info' : 'warn', id, `${{ install: '설치', update: '업데이트', remove: '삭제', on: '켜기', off: '끄기', purge: '데이터 지우기' }[cmd] || cmd} ${r.ok ? '끝' : '안 됨'}`, r.ok ? (r.note || '') : (r.why || ''));
   results.set(id, done);
-  history.push({ id, ...done });
-  if (history.length > 30) history.shift();
   tell();
   return r;
 }
@@ -449,8 +445,6 @@ if (services.runtime.setOnQuit) {
     const done = { cmd: 'off', ok: true, why: null, note: '애드온의 종료로 꺼짐 — 다시 쓰려면 켜기', at: new Date().toISOString() };
     logLine('info', id, '애드온의 종료로 꺼짐');
     results.set(id, done);
-    history.push({ id, ...done });
-    if (history.length > 30) history.shift();
     tell();
     restack();
   });
@@ -686,10 +680,14 @@ if (!app.requestSingleInstanceLock()) {
       const entry = entries().apps.find((a) => a.id === id);
       if (!i.enabled || !entry) continue;
       if (services.impl !== 'stub' && await standalone.running(id) === true) {
-        results.set(id, { cmd: 'on', ok: false, why: `따로 설치된 ${entry.name}이(가) 실행 중 — 그쪽을 끄고 켜세요`, at: new Date().toISOString() });
+        const why = `따로 설치된 ${entry.name}이(가) 실행 중 — 그쪽을 끄고 켜세요`;
+        results.set(id, { cmd: 'on', ok: false, why, at: new Date().toISOString() });
+        logLine('warn', id, '시작 때 켜기 안 됨', why);
         continue;
       }
-      if ((await services.runtime.start(entry, {})).ok) toFront(id);
+      const r = await services.runtime.start(entry, {});
+      if (r.ok) toFront(id);
+      logLine(r.ok ? 'info' : 'warn', id, `시작 때 켜기 ${r.ok ? '끝' : '안 됨'}`, r.ok ? '' : (r.why || ''));
     }
     tell();
     if (process.env.MOBINGI_ADDON_SETTINGS) openSettings();
@@ -699,4 +697,4 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
-module.exports = { list, act, metrics, services, DATA, raise, layers: () => lastStack, widgets: () => lastWidgets, menuItems, menuAct, openSettings, menu: () => ctx };
+module.exports = { list, act, metrics, services, DATA, raise, logRecent: () => appLog().recent(), layers: () => lastStack, widgets: () => lastWidgets, menuItems, menuAct, openSettings, menu: () => ctx };
