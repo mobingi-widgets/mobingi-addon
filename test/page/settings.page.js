@@ -20,7 +20,7 @@ const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'mobingi-addon-data-'));
 process.env.MOBINGI_ADDON_DATA = DATA;
 process.env.MOBINGI_ADDON_IMPL = 'stub';           // the stand-ins (the real feed: unit/feed.test.js, page/runtime.page.js)
 // the 이용 안내 agreed already (its own suite: page/notice.page.js)
-fs.writeFileSync(path.join(DATA, 'host.json'), JSON.stringify({ notice: 1, noticeAt: '2026-11-30T00:00:00.000Z' }));
+fs.writeFileSync(path.join(DATA, 'host.json'), JSON.stringify({ notice: 2, noticeAt: '2026-11-30T00:00:00.000Z' }));
 process.env.MOBINGI_ADDON_DELAY = '250';
 // a made-up game window (no tracker, no tray) and an appData of the test's own (the docking registry included)
 process.env.MOBINGI_ADDON_FAKE_GAME = '100,100,1280,720';

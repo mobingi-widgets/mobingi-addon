@@ -20,7 +20,7 @@ process.env.MOBINGI_ADDON_DELAY = '50';
 process.env.MOBINGI_ADDON_FAKE_GAME = '100,100,1280,720';
 process.env.MOBINGI_ADDON_APPDATA = path.join(DATA, 'appdata-electron');
 process.env.MOBINGI_ADDON_LOGIN_FILE = path.join(DATA, 'login.json');
-fs.writeFileSync(path.join(DATA, 'host.json'), JSON.stringify({ notice: 1, noticeAt: '2026-11-30T00:00:00.000Z' }));
+fs.writeFileSync(path.join(DATA, 'host.json'), JSON.stringify({ notice: 2, noticeAt: '2026-11-30T00:00:00.000Z' }));
 const D = 'a'.repeat(64);
 const E = (id, name, version, o = {}) => ({ id, name, version, summary: `${name} 시험`, main: 'src/main.js', min_host: '0.1.0', permissions: ['overlay'], digest: D, ...o });
 const FEED = path.join(DATA, 'apps.test.json');

@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="notice-version" content="1">
+<meta name="notice-version" content="2">
 <meta name="notice-marked-from" content="1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-1PKXk10vqcNDlfz2MQiZE/spAWYa3siael28NmywQy0='">
 <title>모빙기 애드온 — 이용 안내</title>
@@ -60,6 +60,8 @@
   <h2>애드온</h2>
   <ul>
     <li>목록은 GitHub에 올라온 서명된 목록에서 읽습니다(켤 때와 30분마다).</li>
+    <li data-since="2">☰ 메뉴의 <b>베타 받기</b>를 켜면 애드온도 정식 전 시험판까지 받습니다.</li>
+    <li data-since="2">☰ 메뉴의 <b>얼리 액세스 앱 체험하기</b>를 켜면 다듬는 중인 앱도 목록에 보입니다. 끄면 설치하지 않은 것만 숨깁니다. 처음엔 꺼져 있습니다.</li>
     <li>설치·업데이트: 애드온 파일을 받아 크기·sha256·공개키 서명을 확인하고, 하나라도 맞지 않으면 설치하지 않습니다. 직전 판 하나를 남겨 둡니다.</li>
     <li>켜면 그 애드온을 이 앱 안에서 실행합니다. 애드온이 하는 일·저장하는 것·접속하는 곳은 그 애드온을 처음 켤 때 뜨는 그 애드온의 이용 안내에 있습니다.</li>
     <li>따로 설치해 쓰는 같은 앱이 실행 중이면 켜지 않습니다. 이를 확인하려고 실행 중인 Electron 앱 창의 제목(설정 폴더 이름)만 봅니다.</li>
@@ -72,10 +74,10 @@
   </ul>
   <h2>이 PC에 저장하는 정보</h2>
   <ul>
-    <li><code>%APPDATA%\mobingi-addon\host.json</code> — 화면 설정, 이 안내의 판·동의 시각, 부팅 시 자동 실행 설정.</li>
+    <li data-since="2"><code>%APPDATA%\mobingi-addon\host.json</code> — 화면 설정, 이 안내의 판·동의 시각, 부팅 시 자동 실행 · 베타 받기 · 얼리 액세스 설정.</li>
     <li><code>%APPDATA%\mobingi-addon\installed.json</code> — 설치한 애드온과 켬/끔 상태. <code>feed-cache.json</code> — 마지막으로 읽은 애드온 목록.</li>
     <li><code>%APPDATA%\mobingi-addon\addons\</code> — 설치한 애드온 프로그램(직전 판 포함).</li>
-    <li><code>%APPDATA%\mobingi-addon\addon-data\&lt;애드온&gt;\</code> — 각 애드온의 설정·기록. 애드온을 삭제할 때 같이 지울지 고르고, 남겼으면 나중에 <b>데이터 지우기</b>로 지웁니다. 따로 설치한 같은 앱과 데이터를 나누지 않습니다.</li>
+    <li data-since="2"><code>%APPDATA%\mobingi-addon\addon-data\&lt;애드온&gt;\</code> — 각 애드온의 설정·기록. 애드온을 삭제할 때 같이 지울지 고르고, 남겼으면 나중에 확장 프로그램 창에서 그 애드온의 ⚙ → <b>데이터 지우기</b>로 지웁니다.</li>
     <li><code>appdata\</code> — 애드온들이 쓰는 공용 설정 자리. <code>host\</code> — 화면 캐시 등 Electron 작업 폴더.</li>
     <li><code>%APPDATA%\mobingi-addon\host\update.log</code> — 업데이트 기록.</li>
     <li>앱 로그(오류의 자세한 내용 · 하루 한 파일 · 30일 지나면 지움 · Windows 사용자 이름은 가림) — <code>%APPDATA%\mobingi-addon\host\logs\</code>. ☰ 메뉴 → <b>앱 로그 보기</b>.</li>
@@ -83,7 +85,7 @@
   </ul>
   <h2>접속과 업데이트</h2>
   <ul>
-    <li><code>github.com</code>과 <code>release-assets.githubusercontent.com</code> 등 GitHub의 다운로드 서버에만 접속합니다. 애드온 목록·애드온 파일·이 앱의 새 버전, 모두 공개키로 서명을 확인합니다. 이 앱의 새 버전은 켤 때와 6시간마다 확인합니다.</li>
+    <li data-since="2"><code>github.com</code>과 <code>release-assets.githubusercontent.com</code> 등 GitHub의 다운로드 서버, 베타 받기를 켰을 때 릴리스 목록을 읽는 <code>api.github.com</code>에만 접속합니다. 애드온 목록·애드온 파일·이 앱의 새 버전, 모두 공개키로 서명을 확인합니다. 이 앱의 새 버전은 켤 때와 6시간마다 확인합니다.</li>
     <li>켠 애드온의 접속은 그 애드온의 이용 안내에 따릅니다.</li>
   </ul>
   <h2>다시 보기와 삭제</h2>
@@ -93,7 +95,7 @@
   </ul>
 </main>
 <footer>
-  <span class="ver">이용 안내 1판 · 2026-11-30</span>
+  <span class="ver">이용 안내 2판 · 2026-12-01</span>
   <span id="buttons"></span>
 </footer>
 <script src="notice.js"></script>
