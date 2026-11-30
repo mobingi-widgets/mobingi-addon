@@ -41,20 +41,25 @@ document.addEventListener('mousedown', (e) => {
   ui('drop');
 }, true);
 
-// the page's height -> the window's
-let told = 0;
-// (and the update bubble under it: the window grows by it, then back)
+// the page's height -> the window's (user 2026-12-01: the bubble must not push the ☰ - "별도 높이의 레이아웃 공간"):
+// two numbers - the ☰'s own height (main places the window by it, so the ☰ stays put) and the bubbles' (main adds
+// that on the side away from the edge the widget hangs from). The bubbles are out of the flow: under the ☰ when it
+// hangs from the top, over it (the ☰ at the window's bottom) when it hangs from the bottom.
+let told = '';
 const BUBBLES = ['updbubble'];
 const report = () => {
-  let y = Math.ceil($('root').getBoundingClientRect().height) + 3;
+  const up = document.body.classList.contains('up');
+  const base = Math.ceil($('root').getBoundingClientRect().height);
+  let y = base + 3;
   for (const id of BUBBLES) {
     const b = $(id);
     if (b.hidden) continue;
-    b.style.top = `${y}px`;
+    if (up) { b.style.bottom = `${y}px`; b.style.top = ''; } else { b.style.top = `${y}px`; b.style.bottom = ''; }
     y += Math.ceil(b.getBoundingClientRect().height) + 5;
   }
-  const h = y - 3;
-  if (h !== told) { told = h; ui('height', h); }
+  const extra = y === base + 3 ? 0 : y - 3 - base;
+  const key = `${base}|${extra}`;
+  if (key !== told) { told = key; ui('height', { base, extra }); }
 };
 new ResizeObserver(report).observe($('root'));
 for (const id of BUBBLES) {
@@ -93,6 +98,8 @@ window.widget.onFeed((d) => {
   } else if (d.type === 'side') {
     // the side it hangs on (docked left / right, else the middle)
     document.body.dataset.across = d.across || 'right';
+    // (and whether it hangs from the bottom: the ☰ at the window's bottom, the bubbles above it)
+    if (document.body.classList.contains('up') !== !!d.up) { document.body.classList.toggle('up', !!d.up); report(); }
   } else if (d.type === 'window') {
     document.body.classList.toggle('left', d.align === 'left');
   } else if (d.type === 'movemode') {

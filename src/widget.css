@@ -8,6 +8,8 @@ html, body { margin: 0; background: transparent; overflow: hidden; user-select: 
   font-family: "Malgun Gothic", sans-serif; -webkit-font-smoothing: antialiased; }
 #area { position: fixed; inset: 0; pointer-events: none; }
 #root { position: relative; padding: 2px 0 4px; display: flex; flex-direction: column; align-items: flex-end; }
+/* hanging from the bottom: the ☰ at the window's bottom (the window grows upward for a bubble - the ☰ stays put) */
+body.up #root { position: absolute; left: 0; right: 0; bottom: 0; }
 body[data-across="left"] #root { align-items: flex-start; }
 body[data-across="center"] #root { align-items: center; }
 .head { display: flex; padding: 9px 12px; background: radial-gradient(closest-side, rgba(10, 12, 16, .62), rgba(10, 12, 16, .38) 55%, rgba(10, 12, 16, 0)); }
@@ -34,6 +36,9 @@ body.blocked .pill { outline-color: var(--red); }
 .bubble[hidden] { display: none; }
 .bubble::before { content: ''; position: absolute; top: -4px; right: 7px;
   border: 4px solid transparent; border-top: 0; border-bottom-color: rgba(30, 34, 40, .88); }
+/* over the ☰ (hanging from the bottom): the arrow underneath, pointing down */
+body.up .bubble::before { top: auto; bottom: -4px; border-bottom: 0; border-top: 4px solid rgba(30, 34, 40, .88); }
+body.up .updbubble.hit::before { border-top-color: #10b981; }
 body[data-across="left"] .bubble { right: auto; left: 4px; }
 body[data-across="left"] .bubble::before { right: auto; left: 7px; }
 body[data-across="center"] .bubble { right: auto; left: 50%; transform: translateX(-50%); }

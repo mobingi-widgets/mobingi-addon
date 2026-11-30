@@ -342,7 +342,8 @@ const saveW = (p) => saveCfg({ widget: { ...(cfg.widget || {}), ...p } });
 let game = { found: false };
 let lastRect = null;
 let zoom = 1;
-let height = 40;
+let height = 40;                 // the ☰'s own (CSS px) - the window is placed by it
+let extra = 0;                   // the bubbles' (CSS px): added away from the edge it hangs from, never moving the ☰
 let appMode = false;            // no game and "창" chosen: a plain window where the user put it
 let interactive = false;
 let dock = null;
@@ -394,6 +395,13 @@ function place() {
     if (c.dock === undefined) saveW(dockLib.migrate(c, g, zoom));
     const r = dockLib.areaRect(g, { ...W(), maxH: height }, zoom);
     ({ x, y, h } = r);
+    if (extra > 0) {
+      // the bubble's room (user 2026-12-01): on the far side of the ☰ - the ☰ keeps its place to the pixel; kept on
+      // the display (not the game window: a bubble may hang past the game's edge)
+      const a = screen.getDisplayMatching({ x, y, width: w, height: h }).workArea;
+      const e = Math.round(extra * zoom);
+      if (hangsUp(c)) { const ny = Math.max(a.y, y - e); h += y - ny; y = ny; } else h = Math.min(h + e, a.y + a.height - y);
+    }
   } else {
     const a = screen.getPrimaryDisplay().workArea;
     x = a.x + a.width - w - 16;
@@ -440,7 +448,13 @@ function toFront(id) { wstack = [...wstack.filter((x) => x !== id), id]; }
 function widgetOrder() { return wstack.filter((id) => id === 'host' || services.runtime.state(id).running); }
 function interacted(id) { toFront(id); restack(); }
 function restackNow() {
-  if (ctx && ctx.isOpen && ctx.isOpen()) return;          // (a menu open: nothing moves over it)
+  // a menu of this host open - the ☰ one, or a card's ⚙ in the settings window (user 2026-12-01, 1.1.0: the ⚙ menu went
+  // under the settings window - this 2 s raise put the window back over it): nothing moves over it; it is the top layer
+  const openMenus = [['☰', ctx], ['⚙', gearMenu]].filter(([, m]) => m && m.isOpen && m.isOpen());
+  if (openMenus.length) {
+    lastStack = [...lastStack.filter((n) => !n.startsWith('hostmenu:')), ...openMenus.map(([n]) => `hostmenu:${n}`)];
+    return;
+  }
   const rt = services.runtime;
   const wins = [];
   const names = [];
@@ -502,7 +516,10 @@ function onDrop(r) {
 }
 // the widget is the ☰ alone (user 2026-12-01: "작게 보여지는 상태를 기본 상태로 하고 잠금 기능을 없애주세요"), on the side
 // it hangs on (dock.js hpos: docked left / right -> that side, else the middle)
-function sideState() { return { type: 'side', across: gameRectDip() ? dockLib.hpos(W()) : 'right' }; }
+// across: the side it hangs on; up: it hangs from the bottom (dock.js areaRect's rule) - the page puts the ☰ at the
+// window's bottom then, the bubbles above
+const hangsUp = (c) => !appMode && (c.dock === 'top' || c.dock === 'bottom' ? c.dock === 'bottom' : c.valign === 'bottom');
+function sideState() { return { type: 'side', across: gameRectDip() ? dockLib.hpos(W()) : 'right', up: !!gameRectDip() && hangsUp(W()) }; }
 function widgetState() {
   const inst = services.installer.installed();
   // add-on updates are the host's (user 2026-11-30, DESIGN §6-6): an installed one with a newer version in the list
@@ -562,8 +579,11 @@ ipcMain.on('ui', (e, action, arg) => {
   if (action === 'hits') { if (hits) hits.setRects(arg); } else if (action === 'near') { if (hits) hits.setNear(arg); } else if (action === 'keep') { if (hits) hits.setKeep(arg); } else if (action === 'menu') popupMenu();
   else if (action === 'update-show') { if (uui) uui.menuAct('upd-show'); }
   else if (action === 'drag-start') { if (dock) dock.start(); } else if (action === 'drag-end' || action === 'drop') { if (dock) dock.end(); } else if (action === 'height') {
-    const h = Math.max(20, Math.ceil(Number(arg) || 0));
-    if (h !== height) { height = h; place(); }
+    // { base: the ☰'s height, extra: the bubbles' } (a plain number: base, no bubble)
+    const o = arg && typeof arg === 'object' ? arg : { base: arg, extra: 0 };
+    const h = Math.max(20, Math.ceil(Number(o.base) || 0));
+    const e = Math.max(0, Math.ceil(Number(o.extra) || 0));
+    if (h !== height || e !== extra) { height = h; extra = e; place(); }
   }
 });
 
@@ -802,4 +822,6 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 module.exports = { list, act, metrics, services, DATA, raise, logRecent: () => appLog().recent(), layers: () => lastStack, widgets: () => lastWidgets, menuItems, menuAct, openSettings, menu: () => ctx,
-  gearItems, gearAct, gearMenu: () => gearMenu, refreshList };
+  gearItems, gearAct, gearMenu: () => gearMenu, refreshList,
+  // (tests: the ☰'s position setting, and a message to its page as main would send it)
+  setWidget: (p) => { saveW(p); place(); }, toWidget: (o) => toWidget(o), widget: () => widget };

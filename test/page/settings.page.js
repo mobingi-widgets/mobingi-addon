@@ -116,6 +116,20 @@ app.whenReady().then(async () => {
       && GI[1].id === 'onoff' && GI[1].options.find((o) => o.on).id === 'off'
       && GI.filter((x) => x.type === 'info').map((x) => x.label).join('|') === '권한 · 네트워크|권한 · 게임 창 위 오버레이 창'
       && GI[GI.length - 1].id === 'remove' && GI[GI.length - 1].label === '삭제…' && !GI.some((x) => x.id === 'update'), JSON.stringify(GI));
+    // the ⚙ menu stays over this window (user 2026-12-01, 1.1.0: it went under it - the 2 s raise put the window back on
+    // top): while it is open nothing is raised over it - the settings window is not moved up, the menu is the top layer
+    {
+      const sw = BrowserWindow.getAllWindows().find((w) => /settings\.html$/.test(w.webContents.getURL()));
+      let raised = 0;
+      const realTop = sw.moveTop.bind(sw);
+      sw.moveTop = () => { raised += 1; return realTop(); };
+      host.raise();
+      await wait(2300);                                                 // (and the host's own 2 s raise)
+      sw.moveTop = realTop;
+      const L = host.layers();
+      t.check('...while it is open: the settings window not raised over it (a forced raise and the 2 s one), the ⚙ menu the top layer',
+        host.gearMenu().isOpen() && raised === 0 && L[L.length - 1] === 'hostmenu:⚙', JSON.stringify([raised, L]));
+    }
     host.gearMenu().close();
     // updates are the host's (DESIGN §6-6): an older version installed -> ↑ on its card, 업데이트 in its ⚙, the dot on the ☰
     const reg = path.join(DATA, 'installed.json');
