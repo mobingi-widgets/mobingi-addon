@@ -91,7 +91,10 @@ function scopedApp(a) {
     // its own 종료 (☰ / tray) = this add-on switched off and kept off (user 2026-12-01) - the host saves it (onQuit);
     // the host itself quits only from its own ☰ / settings (호스트 끄기)
     quit: () => setImmediate(() => quitAddon(a)), exit: () => setImmediate(() => quitAddon(a)), relaunch: () => {},
-    setLoginItemSettings: () => {}, getLoginItemSettings: () => ({ openAtLogin: false, executableWillLaunchAtLogin: false }),
+    // no login item of its own (the host starts with Windows, the add-ons with it - user 2026-12-01): what it reads is
+    // the host's setting, marked viaHost (shared/autostart.js greys its 부팅 시 자동 실행 and says so)
+    setLoginItemSettings: () => {},
+    getLoginItemSettings: () => { const on = !!(hostLogin && hostLogin()); return { openAtLogin: on, executableWillLaunchAtLogin: on, launchItems: [], viaHost: 'mobingi-addon' }; },
     setAppUserModelId: () => {}, focus: () => {},
     // its quit-time listeners run when it stops (cleanup); 'window-all-closed' is its own windows' business only
     on: (ev, fn) => { a.listeners.push([ev, fn]); if (!/^(before-quit|will-quit|quit|window-all-closed|second-instance|activate)$/.test(ev)) { real.on(ev, fn); a.appOn.push([ev, fn]); } return proxy; },
@@ -301,6 +304,8 @@ function stopAll() { for (const id of addons.keys()) stop(id); }
 // 앱 로그, the cards - are not): toast = shared/toast.html; menu = shared/menu.html or the menu's click catcher; any
 // other focusable: false = overlay; the rest = dialog.
 let onLayers = null;               // the host's restack, (set by setLayers)
+let hostLogin = null;              // () -> the host starts with Windows? (set by setHostLogin)
+function setHostLogin(fn) { hostLogin = fn; }
 let stacking = false;              // the host is moving windows itself: not a new trigger
 function tellLayers() { if (onLayers) onLayers(); }
 function kindOf(w) {
@@ -365,11 +370,11 @@ function create({ dirOf, dataOf }) {
       return r;
     },
     async stop(id) { const ok = stop(id); return { ok, left: ok ? state(id).left : null }; },
-    state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon,
+    state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin,
   };
 }
 
 // -> is a running add-on's code on the current stack? (the host's fetch: an add-on's own updater answered "nothing")
 function fromAddon() { return !!caller(); }
 
-module.exports = { create, start, stop, state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, _addons: addons };
+module.exports = { create, start, stop, state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin, _addons: addons };

@@ -521,6 +521,9 @@ if (services.runtime.setLayers) services.runtime.setLayers(restack);
 if (services.runtime.orderWidgets) services.runtime.orderWidgets(true, interacted);
 // an add-on's own 종료 (its ☰ / tray): it is off and stays off - the next host start does not bring it back (user
 // 2026-12-01: "종료 버튼을 누르면 각 모듈이 꺼지고 disable 상태"); its row says so
+// the add-ons' 부팅 시 자동 실행 follows this host's (user 2026-12-01): what they read is whether this host really
+// starts with Windows (registered and not turned off in Windows; a source copy: no) - their button greyed, dim green if so
+if (services.runtime.setHostLogin) services.runtime.setHostLogin(() => autostart.state() === 'on');
 if (services.runtime.setOnQuit) {
   services.runtime.setOnQuit((id) => {
     services.installer.setEnabled(id, false);
