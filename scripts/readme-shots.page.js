@@ -4,7 +4,7 @@
 // The host is the real src/main.js on a temp data folder. This copy is a developer's (a .git here): its update line and
 // 부팅 시 자동 실행 say so - the pictures show them as an installed copy does (an example line drawn by settings.js).
 'use strict';
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, nativeImage } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -30,8 +30,13 @@ app.on('window-all-closed', () => {});
       'mangho-scanner': { name: '망호 스캐너', summary: '에반 갤러리 망호 말머리 최근 글을 게임 창 옆에 — 출항한 글은 흐리게.', main: 'src/main.js', min_host: '1.0.0', permissions: ['net', 'overlay'], hosts: ['gall.dcinside.com'] },
       'homework-helper': { name: '숙제도우미', summary: '캐릭터별 일일 · 주간 숙제 체크리스트 (게임은 건드리지 않음).', main: 'src/main.js', min_host: '1.0.0', permissions: ['overlay'] },
     });
-    rel.publish('mangho-scanner', '1.17.0', { main: QUIET, electron: process.versions.electron });
-    rel.publish('homework-helper', '1.0.0', { main: QUIET, electron: process.versions.electron });
+    // their real icons, from their own repositories beside this one (as their builds ship them: assets/icon.png in the
+    // code, 64 x 64 in latest.json); none there -> the letter tile
+    const icon = (app2) => { const f = path.join(ROOT, '..', app2, 'assets', 'icon.png'); return fs.existsSync(f) ? f : null; };
+    const small = (f) => (f ? `data:image/png;base64,${nativeImage.createFromPath(f).resize({ width: 64, height: 64, quality: 'best' }).toPNG().toString('base64')}` : undefined);
+    const scannerIcon = icon('mangho-scanner');
+    rel.publish('mangho-scanner', '1.17.0', { main: QUIET, electron: process.versions.electron, iconFile: scannerIcon && fs.readFileSync(scannerIcon), icon: small(scannerIcon) });
+    rel.publish('homework-helper', '1.0.0', { main: QUIET, electron: process.versions.electron, icon: small(icon('homework-helper')) });
     const DATA = path.join(tmp, 'data');
     fs.mkdirSync(DATA, { recursive: true });
     fs.writeFileSync(path.join(DATA, 'host.json'), JSON.stringify({ notice: 1 }));
