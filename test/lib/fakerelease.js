@@ -45,7 +45,8 @@ function create({ server, key, tmp }) {
       assets: { app: { name, size: o.size || z.length, sha256: o.sha256 || sha256(z) } } };
     if (o.icon !== undefined) feed.icon = o.icon;
     put(`/${id}/download/v${version}/${name}`, z, name);
-    put(`/${id}/latest/download/latest.json`, feed, 'latest.json');
+    // (prerelease: GitHub's latest never shows one - its latest.json only under its own tag)
+    put(o.prerelease ? `/${id}/download/v${version}/latest.json` : `/${id}/latest/download/latest.json`, feed, 'latest.json');
     return feed;
   }
   // the feeds repo's apps.json: { id: addonManifest | null (listed for updaters only, not as an add-on) }

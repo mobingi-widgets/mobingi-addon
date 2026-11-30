@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const catalog = require('../catalog');
 const minisig = require('./minisig');
+const { pickBeta, newer } = require('../shared/updater');
 
 const ORG = 'mobingi-widgets';
 const FEEDS_REPO = 'feeds';
@@ -35,11 +36,33 @@ function iconOf(v) {
 function pngData(b, max = 64 * 1024) { return isPng(b, max) ? `data:image/png;base64,${b.toString('base64')}` : null; }
 
 // create({ cacheFile, net (net.js), publicKey?, test? (the base URL net.js was given), electron? (the host's) })
-function create({ cacheFile, net, publicKey, test = null, electron = process.versions.electron }) {
+// beta() -> the host's 베타 받기 is on (user 2026-12-01: with it, the add-ons' pre-releases too - the overlays' own rule,
+// shared/updater.js pickBeta: the newest vX.Y.Z with a latest.json; a pre-release newer than the stable one -> its own
+// signed latest.json under its tag, its version the tag's; the release list (unsigned, it only points) failing -> stable)
+function create({ cacheFile, net, publicKey, test = null, electron = process.versions.electron, beta = () => false }) {
   const url = (repo, rest) => (test ? `${test.replace(/\/?$/, '/')}${repo}/${rest}` : `https://github.com/${ORG}/${repo}/releases/${rest}`);
   let cache = null;
   try { cache = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); } catch { /* first run */ }
   let lastError = null;
+
+  const releasesUrl = (repo) => (test ? `${test.replace(/\/?$/, '/')}api/${repo}/releases` : `https://api.github.com/repos/${ORG}/${repo}/releases?per_page=20`);
+  // an add-on's latest.json: the stable one, or with 베타 받기 a newer pre-release -> { j, beta }
+  async function latestOf(rec) {
+    let stable = null;
+    let stableErr = null;
+    try { stable = await signed(rec.repo, 'latest/download/', 'latest.json'); } catch (e) { stableErr = e; }
+    if (beta()) {
+      let best = null;
+      try { best = pickBeta(JSON.parse((await net.download(releasesUrl(rec.repo), MAX_FEED, null, 'application/vnd.github+json')).toString('utf8'))); } catch { /* no list: the stable one */ }
+      if (best && best.prerelease && (!stable || newer(best.version, stable.version))) {
+        const j = await signed(rec.repo, `download/${best.tag}/`, 'latest.json');
+        if (j.version !== best.version) throw new Error('베타 피드의 버전이 태그와 다름');
+        return { j, beta: true };
+      }
+    }
+    if (!stable) throw stableErr;
+    return { j: stable, beta: false };
+  }
 
   async function signed(repo, rest, name) {
     const data = await net.download(url(repo, `${rest}${name}`), MAX_FEED);
@@ -53,7 +76,7 @@ function create({ cacheFile, net, publicKey, test = null, electron = process.ver
     const m = rec.addon || {};
     const base = { id, repo: rec.repo, name: m.name, summary: m.summary || '', main: m.main, min_host: m.min_host, permissions: m.permissions || [], hosts: m.hosts || [] };
     try {
-      const j = await signed(rec.repo, 'latest/download/', 'latest.json');
+      const { j, beta: isBeta } = await latestOf(rec);
       if (j.schema !== 1 || j.app !== id || !catalog.parse(j.version)) throw new Error('피드 내용이 이 앱 것이 아님');
       const a = j.assets && j.assets.app;
       if (!a || a.name !== `${id}-${j.version}-app.zip` || !(a.size > 0) || !/^[0-9a-f]{64}$/i.test(a.sha256 || '')) throw new Error('코드 zip 정보가 이상함');
@@ -61,7 +84,7 @@ function create({ cacheFile, net, publicKey, test = null, electron = process.ver
       // its icon (user 2026-12-01: in the signed latest.json, from its own repository - build_dist.py feed_icon): kept
       // only a PNG within the size cap; anything else = none (the row draws a letter tile)
       const icon = iconOf(j.icon);
-      return { ...base, version: j.version, notes: String(j.notes || ''), runtime: j.runtime || {}, notice, icon,
+      return { ...base, version: j.version, beta: isBeta, notes: String(j.notes || ''), runtime: j.runtime || {}, notice, icon,
         asset: { name: a.name, size: a.size, sha256: a.sha256.toLowerCase(), url: url(rec.repo, `download/v${j.version}/${a.name}`) },
         digest: a.sha256.toLowerCase() };
     } catch (e) {

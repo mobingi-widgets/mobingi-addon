@@ -4,7 +4,8 @@
 // then http to that one loopback host and port is allowed too, and nothing else.
 'use strict';
 
-const HOSTS = new Set(['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
+// (api.github.com: the release list, for 베타 받기 - the overlays' updater reads it the same way)
+const HOSTS = new Set(['github.com', 'api.github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
 const UA = 'mobingi-addon';
 
 // create({ fetch (the process's real one - main.js puts a stand-in on globalThis.fetch for the add-ons), test: base URL })
@@ -14,11 +15,11 @@ function create({ fetch: fetchImpl = globalThis.fetch, test = null } = {}) {
   const allowed = (u) => (u.protocol === 'https:' && HOSTS.has(u.hostname)) || (testOrigin && u.origin === testOrigin);
 
   // -> Buffer; onProgress(received, total|0). Throws: e.notFound on 404, e.cut when the body stops short
-  async function download(url, maxBytes, onProgress) {
+  async function download(url, maxBytes, onProgress, accept = 'application/octet-stream') {
     for (let hop = 0; hop < 8; hop += 1) {
       const u = new URL(url);
       if (!allowed(u)) throw new Error(`허용되지 않은 주소: ${u.protocol}//${u.host}`);
-      const res = await fetchImpl(u, { redirect: 'manual', headers: { 'User-Agent': UA, Accept: 'application/octet-stream' }, signal: AbortSignal.timeout(10 * 60000) });
+      const res = await fetchImpl(u, { redirect: 'manual', headers: { 'User-Agent': UA, Accept: accept }, signal: AbortSignal.timeout(10 * 60000) });
       if ([301, 302, 303, 307, 308].includes(res.status)) {
         const loc = res.headers.get('location');
         if (!loc) throw new Error(`리다이렉트에 주소 없음 (HTTP ${res.status})`);

@@ -56,15 +56,19 @@ globalThis.fetch = (url, opts) => {
   return realFetch(url, opts);
 };
 
-const services = servicesLib.create({ dataDir: DATA, feedFile: FEED, delay: Number(process.env.MOBINGI_ADDON_DELAY || 350), fetch: realFetch });
+// (beta: the host's 베타 받기 - the add-ons' pre-releases too, user 2026-12-01)
+const services = servicesLib.create({ dataDir: DATA, feedFile: FEED, delay: Number(process.env.MOBINGI_ADDON_DELAY || 350), fetch: realFetch,
+  beta: () => cfg.beta === true });
 const standalone = require('./services/standalone').create({ appData: REAL_APPDATA });
 const confirmUi = require('./confirm-ui').create({
   zoom: () => 1, near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : null), avoid: () => [], title: 'mobingi-addon',
   onClose: () => { if (settings && !settings.isDestroyed()) settings.focus(); },
 });
 // the list read again (the real feed; the stand-in reads its file every time)
+let listBeta = null;              // 베타 받기 as the add-on list was last read with (null: not read yet)
 async function refreshList() {
   if (!services.source.refresh) return;
+  listBeta = cfg.beta === true;
   const r = await services.source.refresh();
   if (r && r.ok === false) logLine('warn', '애드온 목록', '목록을 읽지 못했습니다', r.why || '');
   tell();
@@ -127,7 +131,13 @@ function makeUpdateUi() {
     previousDir: () => path.join(process.resourcesPath, '.update', 'previous'),
     installOpts: () => ({ appDir: path.join(process.resourcesPath, 'app'), keep: [], launch: process.execPath, launchCwd: path.dirname(process.execPath), launchArgs: '' }),
     cfg: () => cfg, saveCfg, near: () => gameRectDip(), avoid: () => [],
-    page: (m) => { if (m.type === 'update-toast') logLine(m.level === 'warn' ? 'warn' : 'info', '업데이트', m.text); toWidget(m); tell(); },
+    page: (m) => {
+      if (m.type === 'update-toast') logLine(m.level === 'warn' ? 'warn' : 'info', '업데이트', m.text);
+      toWidget(m);
+      // 베타 받기 switched: the add-on list read again with or without the pre-releases
+      if (listBeta !== null && (cfg.beta === true) !== listBeta) refreshList();
+      tell();
+    },
     quit: () => { services.runtime.stopAll(); app.quit(); },
     zoom: () => 1,
   });
@@ -158,7 +168,7 @@ function list() {
       const i = inst[a.id] || null;
       const st = services.runtime.state(a.id);
       return {
-        id: a.id, name: a.name, summary: a.summary, version: a.version,
+        id: a.id, name: a.name, summary: a.summary, version: a.version, beta: !!a.beta,      // (beta: a pre-release, 베타 받기)
         minHost: a.min_host, main: a.main,
         permissions: (a.permissions || []).map((p) => ({ id: p, label: catalog.PERMISSIONS[p] })), hosts: a.hosts || [],
         ok: a.ok, why: a.why, installed: i ? i.version : null, enabled: !!(i && i.enabled),

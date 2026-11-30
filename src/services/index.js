@@ -22,7 +22,7 @@
 const path = require('path');
 
 function create({ dataDir, feedFile, impl = process.env.MOBINGI_ADDON_IMPL || 'feed', delay, fetch, test = process.env.MOBINGI_ADDON_FEED_BASE || null,
-  publicKey = process.env.MOBINGI_ADDON_PUBKEY || undefined, electron = process.versions.electron }) {
+  publicKey = process.env.MOBINGI_ADDON_PUBKEY || undefined, electron = process.versions.electron, beta = () => false }) {
   const dataOf = (id) => path.join(dataDir, 'addon-data', id);
   if (impl === 'stub') {
     const source = require('./source-local').create({ file: feedFile });
@@ -39,7 +39,7 @@ function create({ dataDir, feedFile, impl = process.env.MOBINGI_ADDON_IMPL || 'f
   // a test key only together with a test server (the real feed is only ever checked with the real key)
   if (publicKey && !test) throw new Error('MOBINGI_ADDON_PUBKEY는 시험 서버(MOBINGI_ADDON_FEED_BASE)와 함께만');
   const net = require('./net').create({ fetch, test });
-  const source = require('./source-feed').create({ cacheFile: path.join(dataDir, 'feed-cache.json'), net, publicKey, test, electron });
+  const source = require('./source-feed').create({ cacheFile: path.join(dataDir, 'feed-cache.json'), net, publicKey, test, electron, beta });
   const installer = require('./installer-feed').create({ dataDir, net, publicKey });
   const runtime = require('./runtime-inprocess').create({ dirOf: installer.dirOf, dataOf });
   return { impl: 'feed', source, installer, runtime };

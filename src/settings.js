@@ -32,6 +32,7 @@ function card(a) {
     ic.addEventListener('error', () => ic.replaceWith(letterTile(a.name)));
   } else ic = letterTile(a.name);
   top.append(ic, el('span', 'name', a.name), el('span', 'ver', `v${a.version}`));
+  if (a.beta) { const b = el('span', 'betatag', '베타'); b.title = '정식 전 시험판 — ☰ 메뉴의 베타 받기가 켜져 있어 보입니다'; top.append(b); }
   const st = a.running ? ['켜짐', 'on'] : a.update ? [`업데이트 있음 (설치 v${a.installed})`, 'upd'] : a.installed ? [`설치됨 v${a.installed}`, ''] : ['설치 안 됨', ''];
   top.append(el('span', `state ${st[1]}`, st[0]));
   c.append(top, el('div', 'summary', a.summary || ''));
