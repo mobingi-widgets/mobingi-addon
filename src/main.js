@@ -408,6 +408,13 @@ function place() {
     y = a.y + 80;
   }
   widget.setBounds({ x, y, width: w, height: h });
+  // hanging from the bottom, its bottom edge is where the ☰ sits: Windows may give another height than asked (a
+  // smallest window height - 36 asked, 38 given at 125 % - and DIP rounding), which would move the ☰ when a bubble
+  // grows the window past it - so the bottom edge is put back where it was asked
+  if (g && !appMode && hangsUp(c)) {
+    const got = widget.getBounds();
+    if (got.y + got.height !== y + h) widget.setBounds({ x, y: y + h - got.height, width: w, height: got.height });
+  }
   toWidget(sideState());
   updateVisibility();
 }

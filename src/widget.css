@@ -30,7 +30,7 @@ body.blocked .pill { outline-color: var(--red); }
    window); never takes the mouse otherwise */
 .bubble {
   position: absolute; right: 4px; max-width: calc(100vw - 8px); padding: 3px 8px; border-radius: 6px;
-  font-size: 10px; line-height: 13px; white-space: normal; color: #f2eee6; pointer-events: none;
+  font-size: 10px; line-height: 13px; white-space: normal; word-break: keep-all; color: #f2eee6; pointer-events: none;
   background: rgba(30, 34, 40, .88); border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
 }
 .bubble[hidden] { display: none; }
