@@ -14,6 +14,7 @@ const ctxLib = require('../../src/shared/ctxmenu');
 
 const OUT = path.join(os.tmpdir(), 'mobingi-addon-test', 'autostart-host');
 fs.mkdirSync(OUT, { recursive: true });
+app.on('window-all-closed', () => {});        // (each shot's window closes: not the end of the run)
 
 app.whenReady().then(async () => {
   try {
