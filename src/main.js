@@ -20,6 +20,7 @@ const updater = require('./shared/updater');
 const consent = require('./shared/consent');
 const applogLib = require('./shared/applog');
 const applogUiLib = require('./shared/applog-ui');
+const placeLib = require('./shared/place');
 
 const ROOT = path.join(__dirname, '..');
 const HOST_VERSION = require(path.join(ROOT, 'package.json')).version;
@@ -72,7 +73,7 @@ const services = servicesLib.create({ dataDir: DATA, feedFile: FEED, ...(DEV_MOD
   beta: () => cfg.beta === true });
 const standalone = require('./services/standalone').create({ appData: REAL_APPDATA });
 const confirmUi = require('./confirm-ui').create({
-  zoom: () => uiZoom(), near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : null), avoid: () => [], title: 'mobingi-addon',
+  zoom: () => uiZoom(), near: () => settingsAnchor() || gameAnchor(), title: 'mobingi-addon',      // (an ask without its own: from the settings window)
   onClose: () => { if (settings && !settings.isDestroyed()) settings.focus(); },
 });
 // the list read again (the real feed; the stand-in reads its file every time); refreshing: the settings window's ↻ turns
@@ -135,7 +136,7 @@ function logLine(level, src, msg, detail) {
   try { return appLog().log(level, src, msg, detail); } catch { return null; }
 }
 function logCard(id) {
-  if (!logUi) logUi = applogUiLib.create({ log: appLog(), title: NAME, zoom: () => uiZoom(), near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : gameRectDip()), avoid: () => [] });
+  if (!logUi) logUi = applogUiLib.create({ log: appLog(), title: NAME, zoom: () => uiZoom(), near: () => fromAnchor(logFrom) });
   logUi.open(id);
 }
 
@@ -148,7 +149,7 @@ function makeUpdateUi() {
     stageRoot: () => path.join(process.resourcesPath, '.update'),
     previousDir: () => path.join(process.resourcesPath, '.update', 'previous'),
     installOpts: () => ({ appDir: path.join(process.resourcesPath, 'app'), keep: [], launch: process.execPath, launchCwd: path.dirname(process.execPath), launchArgs: '' }),
-    cfg: () => cfg, saveCfg, near: () => gameRectDip(), avoid: () => [],
+    cfg: () => cfg, saveCfg, near: () => fromAnchor(updFrom),
     page: (m) => {
       if (m.type === 'update-toast') logLine(m.level === 'warn' ? 'warn' : 'info', '업데이트', m.text);
       toWidget(m);
@@ -357,9 +358,10 @@ function metrics() {
 function openSettings() {
   if (settings && !settings.isDestroyed()) { settings.show(); settings.focus(); return; }
   const z = uiZoom();
-  const a = screen.getPrimaryDisplay().workArea;
+  // (the dialogs' rule: the middle of the game window, else of the primary monitor - place.js)
+  const at = placeLib.center(560 * z, 700 * z, gameAnchor(), { pad: 20 });
   settings = new BrowserWindow({
-    width: Math.min(Math.round(560 * z), a.width), height: Math.min(Math.round(700 * z), a.height),
+    ...at,
     minWidth: Math.round(420 * z), minHeight: Math.round(420 * z), show: false, title: '확장 프로그램 — 모빙기 애드온', autoHideMenuBar: true,
     backgroundColor: '#16191f', webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
@@ -439,6 +441,15 @@ function gameRectDip() {
   const [x, y, w, h] = lastRect;
   return screen.screenToDipRect(null, { x, y, width: w, height: h });
 }
+// Where the host's dialogs open (user 2026-12-01 - shared/place.js): the middle of the game window while it is there and
+// not minimized (P1), else of the primary monitor (P2, never the game's last place); opened from the settings window: the
+// middle of that window (P3). updFrom / logFrom: where the update window / app log was last asked from ('game' - the ☰,
+// its menu, the tray - or 'settings'), kept while it is open (a height change does not move it to the other anchor).
+const gameAnchor = () => placeLib.gameAnchor(game, (r) => screen.screenToDipRect(null, r));
+const settingsAnchor = () => (settings && !settings.isDestroyed() && settings.isVisible() && !settings.isMinimized() ? settings.getBounds() : null);
+let updFrom = 'game';
+let logFrom = 'game';
+const fromAnchor = (from) => (from === 'settings' && settingsAnchor()) || gameAnchor();
 const isDragging = () => !!(dock && dock.active());
 const hiddenNow = () => W().show === 'hidden' || !!(noGame && noGame.hidden());
 
@@ -655,7 +666,7 @@ function openWidget() {
 ipcMain.on('ui', (e, action, arg) => {
   if (!widget || widget.isDestroyed() || e.sender !== widget.webContents) return;
   if (action === 'hits') { if (hits) hits.setRects(arg); } else if (action === 'near') { if (hits) hits.setNear(arg); } else if (action === 'keep') { if (hits) hits.setKeep(arg); } else if (action === 'menu') popupMenu();
-  else if (action === 'update-show') { if (uui) uui.menuAct('upd-show'); }
+  else if (action === 'update-show') { updFrom = 'game'; if (uui) uui.menuAct('upd-show'); }
   else if (action === 'drag-start') { if (dock) dock.start(); } else if (action === 'drag-end' || action === 'drop') { if (dock) dock.end(); } else if (action === 'height') {
     // { base: the ☰'s height, extra: the bubbles' } (a plain number: base, no bubble)
     const o = arg && typeof arg === 'object' ? arg : { base: arg, extra: 0 };
@@ -743,12 +754,12 @@ function menuItems() {
 }
 // -> keep the menu open (the line changed in place)?
 function menuAct(id, opt) {
-  if (id.startsWith('upd-')) return uui ? uui.menuAct(id) : false;
+  if (id.startsWith('upd-')) { updFrom = 'game'; return uui ? uui.menuAct(id) : false; }
   switch (id) {
     case 'extensions': openSettings(); return false;
-    case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: uiZoom(), near: gameRectDip }); return false;
+    case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: uiZoom(), near: gameAnchor }); return false;
     case 'autostart': autostartFail = null; return autostart.set(opt === 'on');
-    case 'applog': logCard(); return false;
+    case 'applog': logFrom = 'game'; logCard(); return false;
     case 'scale': setScale(opt); return true;
     case 'early': { const on = cfg.early !== true; setEarly(on); return !on; }   // (on: the card first - the menu closes; off: at once, stays)
     case 'quit': services.runtime.stopAll(); app.quit(); return false;
@@ -825,7 +836,7 @@ function setScale(v) {
 // 얼리 액세스 앱 체험하기: on only through the card (what it means, then 켜기); off at once
 async function setEarly(on) {
   if (on) {
-    const a = await confirmUi.ask({ title: '얼리 액세스 앱 체험하기', yes: '켜기', near: gameRectDip, body: EARLY_BODY });
+    const a = await confirmUi.ask({ title: '얼리 액세스 앱 체험하기', yes: '켜기', near: gameAnchor, body: EARLY_BODY });
     if (!a) return;
   }
   saveCfg({ early: on, earlyAt: new Date().toISOString() });
@@ -887,9 +898,9 @@ ipcMain.handle('host', (e, cmd, arg) => {
   // the card's 설치: { id, run } (the button: run - 설치 후 켜기)
   if (cmd === 'install' && arg && typeof arg === 'object') return act('install', String(arg.id), { run: arg.run === true });
   if (cmd === 'quit') { services.runtime.stopAll(); app.quit(); return true; }
-  if (cmd === 'upd') { const keep = uui ? uui.menuAct(String(arg || '')) : false; tell(); return keep; }
-  if (cmd === 'applog') { logCard(); return true; }
-  if (cmd === 'notice') { consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: uiZoom(), near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : gameRectDip()) }); return true; }
+  if (cmd === 'upd') { updFrom = 'settings'; const keep = uui ? uui.menuAct(String(arg || '')) : false; tell(); return keep; }
+  if (cmd === 'applog') { logFrom = 'settings'; logCard(); return true; }
+  if (cmd === 'notice') { consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: uiZoom(), near: () => settingsAnchor() || gameAnchor() }); return true; }
   if (cmd === 'autostart') { autostartFail = null; const ok = autostart.set(!!arg); tell(); return ok; }
   return act(cmd, arg);
 });
@@ -910,7 +921,7 @@ if (!app.requestSingleInstanceLock()) {
     if ((cfg.notice || 0) < noticeV) {
       const guard = app.isPackaged && !DEV && uui.hasPrevious();
       const onShown = () => { if (!DEV) updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), app.getVersion()); };
-      const answer = await consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: guard ? 'guard' : 'ask', onShown, zoom: uiZoom(), seen: cfg.notice || 0 });
+      const answer = await consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: guard ? 'guard' : 'ask', onShown, zoom: uiZoom(), near: gameAnchor, seen: cfg.notice || 0 });
       if (answer === 'rollback') { uui.rollback(); return; }
       if (answer !== true) { app.quit(); return; }
       saveCfg({ notice: noticeV, noticeAt: new Date().toISOString() });
@@ -943,4 +954,6 @@ if (!app.requestSingleInstanceLock()) {
 module.exports = { list, act, metrics, services, DATA, raise, logRecent: () => appLog().recent(), layers: () => lastStack, widgets: () => lastWidgets, menuItems, menuAct, openSettings, menu: () => ctx,
   gearItems, gearAct, gearMenu: () => gearMenu, refreshList, installItems, installAct,
   // (tests: the ☰'s position setting, and a message to its page as main would send it)
-  setWidget: (p) => { saveW(p); place(); }, toWidget: (o) => toWidget(o), widget: () => widget, settingsWin: () => settings };
+  setWidget: (p) => { saveW(p); place(); }, toWidget: (o) => toWidget(o), widget: () => widget, settingsWin: () => settings,
+  // (tests with a made-up game window only: its report - found, minimized, rect)
+  fakeGame: (g) => { if (FAKE_GAME) { game = { ...game, ...g }; place(); } }, confirmUi, logUi: () => logUi, uui: () => uui };
