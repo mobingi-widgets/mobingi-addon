@@ -16,6 +16,14 @@
   <button id="refresh" class="ib" type="button"></button>
   <span id="demo" class="demo" hidden title="흐름만 보여 줍니다 — 내려받기 · 켜기 · 삭제가 실제로 일어나지 않습니다">시연</span>
 </header>
+<!-- search and filters (user 2026-12-01): the search is over name and one line, live as it is typed; two groups of
+     chips - 종류 (정식 · 베타 · 얼리 액세스) and 상태 (설치됨 · 사용 가능) - OR inside a group, AND between them; each
+     group's 전체 is on only while all of its chips are, and a click turns them all on (or, all on, all off) -->
+<div id="tools" class="tools">
+  <label class="search"><span id="searchicon"></span><input id="q" type="search" placeholder="검색 — 이름 · 설명" spellcheck="false" autocomplete="off"></label>
+  <div class="chips" data-group="kind"><button type="button" class="chip all" data-v="*">전체</button><button type="button" class="chip" data-v="stable">정식</button><button type="button" class="chip" data-v="beta">베타</button><button type="button" class="chip" data-v="early">얼리 액세스</button></div>
+  <div class="chips" data-group="state"><button type="button" class="chip all" data-v="*">전체</button><button type="button" class="chip" data-v="installed">설치됨</button><button type="button" class="chip" data-v="available">사용 가능</button></div>
+</div>
 <div id="error" class="error" hidden></div>
 <main id="apps"></main>
 <script src="settings.js"></script>

@@ -809,6 +809,15 @@ ipcMain.handle('host', (e, cmd, arg) => {
   if (cmd === 'metrics') return metrics();
   if (cmd === 'open-settings') { openSettings(); return true; }
   if (cmd === 'refresh') { refreshList(); return true; }
+  // the settings window's filter chips (user 2026-12-01: kept in host.json; the search is not kept) - known values only
+  if (cmd === 'filters') return cfg.filters || null;
+  if (cmd === 'filters-set') {
+    const ok = { kind: ['stable', 'beta', 'early'], state: ['installed', 'available'] };
+    const f = {};
+    for (const [g, vs] of Object.entries(ok)) f[g] = Array.isArray(arg && arg[g]) ? [...new Set(arg[g].filter((v) => vs.includes(v)))] : vs;
+    saveCfg({ filters: f });
+    return true;
+  }
   if (cmd === 'gear') return openGear(String(arg && arg.id), arg);
   if (cmd === 'quit') { services.runtime.stopAll(); app.quit(); return true; }
   if (cmd === 'upd') { const keep = uui ? uui.menuAct(String(arg || '')) : false; tell(); return keep; }

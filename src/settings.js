@@ -26,6 +26,59 @@ function icon(n) {
 }
 const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : n >= 1024 ? `${Math.round(n / 1024)}KB` : `${n}B`);
 
+// ---------------------------------------------------------------- search and filters (user 2026-12-01)
+ICONS.search = '<circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4l3.6 3.6"/>';
+// 종류: early -> 얼리 액세스, a pre-release on offer -> 베타, else 정식 (one can be both early and beta: either chip shows it)
+const kindsOf = (a) => [a.early && 'early', a.beta && 'beta', !a.early && !a.beta && 'stable'].filter(Boolean);
+const stateOf = (a) => (a.installed ? 'installed' : 'available');
+const GROUPS = { kind: ['stable', 'beta', 'early'], state: ['installed', 'available'] };
+// the chips on - kept in the host's host.json (user 2026-12-01; the search is not kept: an empty list on opening would
+// puzzle); every chip on at first
+const filters = Object.fromEntries(Object.entries(GROUPS).map(([g, vs]) => [g, new Set(vs)]));
+const loadFilters = async () => {
+  const saved = await window.host.do('filters');
+  if (!saved) return;
+  for (const [g, vs] of Object.entries(GROUPS)) if (Array.isArray(saved[g])) filters[g] = new Set(saved[g].filter((v) => vs.includes(v)));
+};
+const saveFilters = () => window.host.do('filters-set', Object.fromEntries(Object.entries(filters).map(([g, set]) => [g, [...set]])));
+// the search: name and one line, case and spaces ignored
+const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, '');
+let query = '';
+function shown(a) {
+  const q = norm(query);
+  if (q && !norm(a.name).includes(q) && !norm(a.summary).includes(q)) return false;
+  if (!kindsOf(a).some((k) => filters.kind.has(k))) return false;
+  return filters.state.has(stateOf(a));
+}
+function drawChips() {
+  for (const box of document.querySelectorAll('.chips')) {
+    const g = box.dataset.group;
+    const all = GROUPS[g].every((v) => filters[g].has(v));
+    for (const c of box.querySelectorAll('.chip')) c.classList.toggle('on', c.dataset.v === '*' ? all : filters[g].has(c.dataset.v));
+  }
+}
+for (const box of document.querySelectorAll('.chips')) {
+  box.addEventListener('click', (e) => {
+    const c = e.target.closest('.chip');
+    if (!c) return;
+    const g = box.dataset.group;
+    const v = c.dataset.v;
+    if (v === '*') {
+      // 전체: all on -> all off; otherwise -> all on (user 2026-12-01)
+      const all = GROUPS[g].every((x) => filters[g].has(x));
+      filters[g] = new Set(all ? [] : GROUPS[g]);
+    } else if (filters[g].has(v)) filters[g].delete(v); else filters[g].add(v);
+    saveFilters();
+    drawChips();
+    draw();
+  });
+}
+$('searchicon').append(icon('search'));
+$('q').addEventListener('input', () => { query = $('q').value; draw(); });
+// the layout of the two sections with the 상태 filter (the user picks: ?layout=flat - one list, installed first, no
+// section heads; otherwise the 설치됨 / 사용 가능 sections, each shown while its 상태 chip is on, counts after filtering)
+const LAYOUT = new URLSearchParams(location.search).get('layout') === 'flat' ? 'flat' : 'sections';
+
 // no icon: the first letter of its name on the apps' blue rounded tile
 function letterTile(name) { return el('span', 'icon tile', [...String(name || '?')][0] || '?'); }
 function iconOf(a) {
@@ -171,11 +224,23 @@ async function draw() {
   $('refresh').title = L.refreshing ? '목록 읽는 중…' : `목록 다시 읽기${L.updated ? ` · 마지막으로 읽음 ${readAt(L.updated)}` : ''}`;
   $('error').hidden = !L.error;
   $('error').textContent = L.error || '';
-  $('apps').replaceChildren(
-    ...section('installed', '설치됨', L.apps.filter((a) => a.installed)),
-    ...section('available', '사용 가능', L.apps.filter((a) => !a.installed)),
-  );
+  const apps = L.apps.filter(shown);
+  let out;
+  if (LAYOUT === 'flat') out = [...apps.filter((a) => a.installed), ...apps.filter((a) => !a.installed)].map(card);
+  else {
+    out = [
+      ...(filters.state.has('installed') ? section('installed', '설치됨', apps.filter((a) => a.installed)) : []),
+      ...(filters.state.has('available') ? section('available', '사용 가능', apps.filter((a) => !a.installed)) : []),
+    ];
+  }
+  if (!apps.length) {
+    // nothing matches: one dim mark - the rule in its tooltip
+    const n = el('div', 'none', '∅');
+    n.title = '맞는 애드온이 없습니다\n· 검색: 이름 · 설명\n· 종류와 상태에서 하나 이상씩 켜져 있어야 보입니다';
+    out.push(n);
+  }
+  $('apps').replaceChildren(...out);
 }
 
 window.host.onChange(draw);
-draw();
+loadFilters().then(() => { drawChips(); draw(); });
