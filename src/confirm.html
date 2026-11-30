@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'">
+<title>확인</title>
+<link rel="stylesheet" href="shared/update.css">
+<link rel="stylesheet" href="confirm.css">
+</head>
+<body>
+<!-- the overlays' dialog card (shared/update.css - the update window's and 베타 받기's), filled by confirm.js -->
+<div id="card">
+  <h1 id="title"></h1>
+  <p id="body"></p>
+  <label id="checkrow" class="checkrow" hidden><input type="checkbox" id="check"> <span id="checklabel"></span></label>
+  <div id="row">
+    <span class="grow"></span>
+    <button id="no" class="ghost">취소</button>
+    <button id="yes" class="primary"></button>
+  </div>
+</div>
+<script src="shared/cardsize.js"></script>
+<script src="confirm.js"></script>
+</body>
+</html>

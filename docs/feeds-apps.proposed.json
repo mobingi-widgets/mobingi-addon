@@ -1,0 +1,27 @@
+{
+  "v": 1,
+  "apps": {
+    "mangho-scanner": {
+      "repo": "mangho-scanner",
+      "addon": {
+        "name": "망호 스캐너",
+        "summary": "에반 갤러리 망호 말머리 최근 글을 게임 창 옆에 — 출항한 글은 흐리게.",
+        "main": "src/main.js",
+        "min_host": "0.1.0",
+        "permissions": ["net", "overlay"],
+        "hosts": ["gall.dcinside.com", "dcimg5.dcinside.com"]
+      }
+    },
+    "homework-helper": {
+      "repo": "homework-helper",
+      "addon": {
+        "name": "숙제도우미",
+        "summary": "캐릭터별 일일 · 주간 숙제 체크리스트 (게임은 건드리지 않음).",
+        "main": "src/main.js",
+        "min_host": "0.1.0",
+        "permissions": ["overlay"]
+      }
+    },
+    "scroll-widget": { "repo": "scroll-widget" }
+  }
+}

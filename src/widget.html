@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>mobingi-addon</title>
+<link rel="stylesheet" href="widget.css">
+</head>
+<body>
+<div id="area"></div>
+<div id="root">
+  <!-- the host's whole screen (user 2026-12-01): the ☰ alone on a round shadow - click = the menu, drag = move (dock.js);
+       a dot when an installed add-on has a newer version -->
+  <div class="head">
+    <span id="menu" class="pill grip hit" title="모빙기 애드온 — 클릭: 메뉴 · 끌기: 위치 옮기기">☰<span id="dot" class="updot" hidden></span></span>
+  </div>
+</div>
+<!-- a new version of this app (update-ui.js pageState: the overlays' bubble under the ☰ - a click opens the update window)
+     or a short word from the updates ("최신 버전입니다", "x.y.z로 업데이트됨") -->
+<div id="updbubble" class="bubble updbubble" hidden></div>
+<script src="shared/hitrects.js"></script>
+<script src="widget.js"></script>
+</body>
+</html>

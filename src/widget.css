@@ -1,0 +1,44 @@
+/* the host's widget (user 2026-12-01): the overlays' ☰ alone, a little bigger, on a shadow fading out to its edges (the
+   overlays' tile) - no band, no lock; on the side it hangs on; a dot when an add-on has a newer version */
+:root {
+  --white: #ffffff; --soft: #e7e3da; --dim: #b9b4a8; --teal: #17a88a; --red: #ff6b5e;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; overflow: hidden; user-select: none;
+  font-family: "Malgun Gothic", sans-serif; -webkit-font-smoothing: antialiased; }
+#area { position: fixed; inset: 0; pointer-events: none; }
+#root { position: relative; padding: 2px 0 4px; display: flex; flex-direction: column; align-items: flex-end; }
+body[data-across="left"] #root { align-items: flex-start; }
+body[data-across="center"] #root { align-items: center; }
+.head { display: flex; padding: 9px 12px; background: radial-gradient(closest-side, rgba(10, 12, 16, .62), rgba(10, 12, 16, .38) 55%, rgba(10, 12, 16, 0)); }
+.pill {
+  position: relative; padding: 0 9px; border-radius: 8px; font-size: 15px; line-height: 24px; color: var(--soft);
+  background: rgba(30, 34, 40, .75);
+  text-shadow: -1px -1px 0 rgba(0,0,0,.75), 1px -1px 0 rgba(0,0,0,.75), -1px 1px 0 rgba(0,0,0,.75), 1px 1px 0 rgba(0,0,0,.75), 0 0 4px rgba(0,0,0,.6);
+}
+.pill.grip { cursor: grab; touch-action: none; }
+.pill.grip:active, body.moving .pill.grip { cursor: grabbing; }
+body.moving .pill { outline: 1px dashed rgba(255,255,255,.5); }
+body.blocked .pill { outline-color: var(--red); }
+/* an installed add-on has a newer version: the overlays' dot on the ☰ */
+.updot { position: absolute; top: -2px; right: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--red);
+  box-shadow: 0 0 0 1.5px rgba(14, 16, 20, .9); }
+.updot[hidden] { display: none; }
+/* the update bubble (update-ui.js) under the ☰: translucent, green while it offers a new version (a click: the update
+   window); never takes the mouse otherwise */
+.bubble {
+  position: absolute; right: 4px; max-width: calc(100vw - 8px); padding: 3px 8px; border-radius: 6px;
+  font-size: 10px; line-height: 13px; white-space: normal; color: #f2eee6; pointer-events: none;
+  background: rgba(30, 34, 40, .88); border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+}
+.bubble[hidden] { display: none; }
+.bubble::before { content: ''; position: absolute; top: -4px; right: 7px;
+  border: 4px solid transparent; border-top: 0; border-bottom-color: rgba(30, 34, 40, .88); }
+body[data-across="left"] .bubble { right: auto; left: 4px; }
+body[data-across="left"] .bubble::before { right: auto; left: 7px; }
+body[data-across="center"] .bubble { right: auto; left: 50%; transform: translateX(-50%); }
+body[data-across="center"] .bubble::before { right: auto; left: calc(50% - 4px); }
+.updbubble.hit { pointer-events: auto; cursor: pointer; background: #10b981; border-color: #10b981; color: #fff; }
+.updbubble.hit::before { border-bottom-color: #10b981; }
+.updbubble.hit:hover { background: #34d399; }
+.updbubble.warn { border-color: #ff6b5e; color: #ffd0cb; }

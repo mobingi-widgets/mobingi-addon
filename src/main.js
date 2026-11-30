@@ -1,0 +1,682 @@
+// mobingi-addon - the hub (docs/DESIGN.md). On screen it is one very small widget, a settings button
+// (user 2026-11-30); everything else is in its settings window: the add-on list, install · update · remove, on / off.
+// An add-on's own screens are its own overlay windows; its notice and consent its own (it shows them as it always did).
+// The work behind the buttons goes through three services (services/index.js) - the real ones by default (user
+// 2026-12-01): the signed feed, signed release zips, the add-on's main.js in this process. The stand-ins (nothing
+// downloaded, started or removed - "시연") only with MOBINGI_ADDON_IMPL=stub.
+// Kept apart from the separately installed overlays: its own app name, so its own settings folder and
+// single-instance lock; for the add-ons APPDATA points into its own data (their settings - an add-on starts with data of
+// its own, not the standalone app's: user 2026-12-01, move it with the app's 내보내기 / 가져오기); an add-on is not switched
+// on while its standalone app runs; no runs/, no paid connector calls; no login item.
+'use strict';
+
+const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const fs = require('fs');
+const path = require('path');
+
+const catalog = require('./catalog');
+const servicesLib = require('./services');
+const updater = require('./shared/updater');
+const consent = require('./shared/consent');
+const applogLib = require('./shared/applog');
+const applogUiLib = require('./shared/applog-ui');
+
+const ROOT = path.join(__dirname, '..');
+const HOST_VERSION = require(path.join(ROOT, 'package.json')).version;
+app.setName('mobingi-addon');
+if (process.env.MOBINGI_ADDON_APPDATA) app.setPath('appData', process.env.MOBINGI_ADDON_APPDATA);
+const DATA = process.env.MOBINGI_ADDON_DATA || path.join(app.getPath('appData'), 'mobingi-addon');
+app.setPath('userData', path.join(DATA, 'host'));
+const FEED = process.env.MOBINGI_ADDON_FEED || path.join(ROOT, 'feeds', 'apps.local.json');
+const CFG = path.join(DATA, 'host.json');
+const ASSETS = path.join(ROOT, 'assets');
+const NAME = '모빙기 애드온';
+const NOTICE_TITLE = `${NAME} — 이용 안내`;
+// A developer's copy (a git checkout or worktree - a .git here): no updates at all, nothing written to the settings
+// it shares with an installed copy (update-ui.js) - the update line says "개발 버전입니다" (user 2026-12-01).
+const DEV = fs.existsSync(path.join(ROOT, '.git'));
+
+// the add-ons' APPDATA: theirs, not the installed overlays' (settings, the docking registry, locks)
+const ADDON_APPDATA = path.join(DATA, 'appdata');
+fs.mkdirSync(ADDON_APPDATA, { recursive: true });
+const REAL_APPDATA = process.env.APPDATA;       // (the standalone apps' settings folders are under the real one)
+process.env.APPDATA = ADDON_APPDATA;
+
+// an add-on's own updater stays quiet: for the add-ons the release hosts answer "nothing there" (the host updates them
+// from the list - DESIGN §6-6). Only a call from an add-on's code (runtime: by the stack, as for its timers): this
+// host's own updater (1.0.0) and its list / zip downloads (services: net.js) reach GitHub.
+const UPDATE_HOSTS = /(^|\.)(github\.com|githubusercontent\.com)$/i;
+const realFetch = globalThis.fetch;
+globalThis.fetch = (url, opts) => {
+  let host = '';
+  try { host = new URL(String(url && url.url ? url.url : url)).hostname; } catch { /* not a URL */ }
+  if (UPDATE_HOSTS.test(host) && services.runtime.fromAddon && services.runtime.fromAddon()) {
+    return Promise.resolve(new Response('', { status: 404, statusText: 'an add-on is updated by the host' }));
+  }
+  return realFetch(url, opts);
+};
+
+const services = servicesLib.create({ dataDir: DATA, feedFile: FEED, delay: Number(process.env.MOBINGI_ADDON_DELAY || 350), fetch: realFetch });
+const standalone = require('./services/standalone').create({ appData: REAL_APPDATA });
+const confirmUi = require('./confirm-ui').create({
+  zoom: () => 1, near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : null), avoid: () => [], title: 'mobingi-addon',
+  onClose: () => { if (settings && !settings.isDestroyed()) settings.focus(); },
+});
+// the list read again (the real feed; the stand-in reads its file every time)
+async function refreshList() {
+  if (!services.source.refresh) return;
+  const r = await services.source.refresh();
+  if (r && r.ok === false) logLine('warn', '애드온 목록', '목록을 읽지 못했습니다', r.why || '');
+  tell();
+}
+let cfg = {};
+try { cfg = JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch { /* first run */ }
+const saveCfg = (p) => { cfg = { ...cfg, ...p }; fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(CFG, JSON.stringify(cfg, null, 1)); };
+
+// 부팅 시 자동 실행 (user 2026-12-01; shared/autostart.js, the overlays' rules): only an installed (built) host writes the
+// login item - a source copy (this repository, the live worktree) never does: the switch is greyed, "개발 버전이라 등록 안
+// 함". At login the host starts and the add-ons that were on come on with it. Tests: MOBINGI_ADDON_LOGIN_FILE = a stand-in
+// login store (a JSON file - never the registry); only with it, MOBINGI_ADDON_PRETEND_INSTALLED=1 lets a test be "installed".
+const autostartLib = require('./shared/autostart');
+const LOGIN_FILE = process.env.MOBINGI_ADDON_LOGIN_FILE || null;
+function loginStore() {
+  if (!LOGIN_FILE) return { get: (o) => app.getLoginItemSettings(o), set: (o) => app.setLoginItemSettings(o) };
+  const read = () => { try { return JSON.parse(fs.readFileSync(LOGIN_FILE, 'utf8')); } catch { return { launchItems: [] }; } };
+  return {
+    get: () => read(),
+    set: (o) => {
+      const s = read();
+      s.launchItems = (s.launchItems || []).filter((x) => x.name !== o.name);
+      if (o.openAtLogin) s.launchItems.push({ name: o.name, path: o.path, args: autostartLib.plainArgs(o.args), enabled: o.enabled !== false });
+      fs.writeFileSync(LOGIN_FILE, JSON.stringify(s));
+    },
+  };
+}
+let autostartFail = null;
+
+// ------------------------------------------------------------------- updates (1.0.0, user 2026-12-01)
+// From the GitHub releases of mobingi-widgets/mobingi-addon (the repository's name is fixed): the overlays' own
+// update-ui.js on updater.js (signed, strictly newer only) - the bubble under the ☰, the update window, 베타 받기, a
+// changed notice asked before installing. Nothing is installed or restarted unless the user presses 업데이트; the new
+// version starts again with the add-ons that were on (installed.json - nothing is switched off for an update).
+// ------------------------------------------------------------------- 앱 로그 (1.0.0, user 2026-12-01)
+// The overlays' shared app log: <userData>/logs (%APPDATA%\mobingi-addon\host\logs), a file a day, 30 days, the Windows
+// user name hidden. What went wrong (and what happened): add-on install / on / update / remove failures, the list not
+// read, the updates' results. 설정 창 → 앱 로그 보기.
+let applog = null;
+let logUi = null;
+function appLog() {
+  if (!applog) applog = applogLib.create({ dir: path.join(app.getPath('userData'), 'logs'), app: 'mobingi-addon', version: app.getVersion(), dev: DEV });
+  return applog;
+}
+function logLine(level, src, msg, detail) {
+  try { return appLog().log(level, src, msg, detail); } catch { return null; }
+}
+function logCard(id) {
+  if (!logUi) logUi = applogUiLib.create({ log: appLog(), title: NAME, zoom: () => 1, near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : gameRectDip()), avoid: () => [] });
+  logUi.open(id);
+}
+
+let uui = null;
+function makeUpdateUi() {
+  return require('./shared/update-ui').create({
+    dir: ASSETS, repo: 'mobingi-addon', app: 'mobingi-addon', version: app.getVersion(), title: NAME,
+    userData: app.getPath('userData'), dev: () => DEV,
+    canInstall: () => app.isPackaged && !DEV,
+    stageRoot: () => path.join(process.resourcesPath, '.update'),
+    previousDir: () => path.join(process.resourcesPath, '.update', 'previous'),
+    installOpts: () => ({ appDir: path.join(process.resourcesPath, 'app'), keep: [], launch: process.execPath, launchCwd: path.dirname(process.execPath), launchArgs: '' }),
+    cfg: () => cfg, saveCfg, near: () => gameRectDip(), avoid: () => [],
+    page: (m) => { if (m.type === 'update-toast') logLine(m.level === 'warn' ? 'warn' : 'info', '업데이트', m.text); toWidget(m); tell(); },
+    quit: () => { services.runtime.stopAll(); app.quit(); },
+    zoom: () => 1,
+  });
+}
+const autostart = autostartLib.create({
+  name: 'mobingi-addon',
+  installed: () => app.isPackaged || (!!LOGIN_FILE && process.env.MOBINGI_ADDON_PRETEND_INSTALLED === '1'),
+  exe: () => process.execPath, want: () => cfg.autostart === true, save: (on) => saveCfg({ autostart: on }),
+  onFail: (_kind, text) => { autostartFail = text; },
+  login: loginStore(),
+});
+
+let widget = null;
+let settings = null;
+const jobs = new Map();         // id -> { cmd, step, n, of, text } while something runs on that add-on
+const results = new Map();      // id -> { cmd, ok, why, at } - the last one, shown on its row
+const history = [];             // the last few: { at, id, cmd, ok, why }
+
+function entries() { return services.source.list({ host: HOST_VERSION }); }
+
+function list() {
+  const c = entries();
+  const inst = services.installer.installed();
+  return {
+    host: HOST_VERSION, impl: services.impl, error: c.error || null, updated: c.updated,
+    autostart: autostart.button(), autostartFail,
+    update: uui ? uui.menuItems()[0] : null,
+    history: history.slice(-6).reverse(),
+    apps: c.apps.map((a) => {
+      const i = inst[a.id] || null;
+      const st = services.runtime.state(a.id);
+      return {
+        id: a.id, name: a.name, summary: a.summary, version: a.version,
+        minHost: a.min_host, main: a.main,
+        permissions: (a.permissions || []).map((p) => ({ id: p, label: catalog.PERMISSIONS[p] })), hosts: a.hosts || [],
+        ok: a.ok, why: a.why, installed: i ? i.version : null, enabled: !!(i && i.enabled),
+        update: !!(i && catalog.compare(a.version, i.version) > 0), running: st.running,
+        job: jobs.get(a.id) || null, result: results.get(a.id) || null,
+        // data left by a removed add-on (removed without ticking "데이터도 지우기"): its size, for 데이터 지우기
+        leftover: !i ? leftoverOf(a.id) : null,
+      };
+    }),
+  };
+}
+
+const tell = () => {
+  if (settings && !settings.isDestroyed()) settings.webContents.send('host-changed');
+  toWidget(widgetState());
+};
+
+// one job per add-on at a time; its steps go to the settings window as they come, then its result
+async function job(id, cmd, fn) {
+  if (jobs.has(id)) return { ok: false, why: '이 애드온은 다른 작업 중' };
+  jobs.set(id, { cmd, step: null, n: 0, of: 0, text: '시작' });
+  tell();
+  const onStep = (s) => { jobs.set(id, { cmd, ...s }); tell(); };
+  let r;
+  try { r = await fn(onStep); } catch (e) { r = { ok: false, why: e.message }; }
+  jobs.delete(id);
+  const done = { cmd, ok: !!r.ok, why: r.why || null, note: r.note || null, at: new Date().toISOString() };
+  if (!r.cancelled) logLine(r.ok ? 'info' : 'warn', id, `${{ install: '설치', update: '업데이트', remove: '삭제', on: '켜기', off: '끄기', purge: '데이터 지우기' }[cmd] || cmd} ${r.ok ? '끝' : '안 됨'}`, r.ok ? (r.note || '') : (r.why || ''));
+  results.set(id, done);
+  history.push({ id, ...done });
+  if (history.length > 30) history.shift();
+  tell();
+  return r;
+}
+
+// an add-on's own data (its settings, records): <data>/addon-data/<id> - kept when it is removed unless asked
+const dataOf = (id) => path.join(DATA, 'addon-data', id);
+function sizeOf(p) {
+  let n = 0;
+  try {
+    for (const e of fs.readdirSync(p, { withFileTypes: true })) n += e.isDirectory() ? sizeOf(path.join(p, e.name)) : fs.statSync(path.join(p, e.name)).size;
+  } catch { /* gone */ }
+  return n;
+}
+// -> bytes left by a removed add-on, or null (none)
+function leftoverOf(id) { return fs.existsSync(dataOf(id)) ? sizeOf(dataOf(id)) : null; }
+
+async function act(cmd, id) {
+  const entry = entries().apps.find((a) => a.id === id);
+  if (!entry) return { ok: false, why: '목록에 없는 애드온' };
+  const { installer, runtime } = services;
+  if (cmd === 'install' || cmd === 'update') {
+    if (!entry.ok) return { ok: false, why: entry.why };
+    return job(id, cmd, async (onStep) => {
+      const was = runtime.state(id).running;
+      if (was) await runtime.stop(id);
+      const r = await installer.install(entry, { onStep });
+      if (r.ok && was) await runtime.start(entry, { onStep });
+      return r;
+    });
+  }
+  // 데이터 지우기 (user 2026-12-01): a removed add-on's data left behind - asked first (the same card, 지우기 red);
+  // an installed one's data goes with 삭제's tick instead
+  if (cmd === 'purge') {
+    if (services.installer.installed()[id]) return { ok: false, why: '설치된 애드온 — 삭제 카드의 체크로 지웁니다' };
+    if (leftoverOf(id) === null) return { ok: false, why: '남은 데이터 없음' };
+    const a = await confirmUi.ask({ title: `${entry.name} 데이터 지우기`, body: '삭제한 뒤 남아 있던 이 애드온의 데이터(설정 · 기록)를 지웁니다. 되돌릴 수 없습니다.', yes: '지우기', danger: true });
+    if (!a) return { ok: false, cancelled: true };
+    return job(id, cmd, async () => {
+      fs.rmSync(dataOf(id), { recursive: true, force: true });
+      try { fs.rmdirSync(path.dirname(dataOf(id))); } catch { /* another add-on's data is still there */ }
+      return { ok: !fs.existsSync(dataOf(id)) };
+    });
+  }
+  if (cmd === 'remove') {
+    // asked first (user 2026-12-01: the confirm card; the add-on's own data kept unless ticked)
+    const a = await confirmUi.ask({ title: `${entry.name} 삭제`, body: '애드온 파일을 지웁니다. 다시 쓰려면 다시 설치합니다.', yes: '삭제', danger: true,
+      check: { label: '이 애드온의 데이터(설정 · 기록)도 지우기', checked: false } });
+    if (!a) return { ok: false, cancelled: true };
+    return job(id, cmd, async (onStep) => { await runtime.stop(id); return installer.remove(id, { onStep, purge: a.check }); });
+  }
+  if (cmd === 'on') {
+    return job(id, cmd, async (onStep) => {
+      // its separately installed app running: not both (user 2026-12-01)
+      if (services.impl !== 'stub' && await standalone.running(id) === true) return { ok: false, why: `따로 설치된 ${entry.name}이(가) 실행 중 — 그쪽을 끄고 켜세요` };
+      const r = await runtime.start(entry, { onStep });
+      if (r.ok) { installer.setEnabled(id, true); toFront(id); }
+      return r;
+    });
+  }
+  if (cmd === 'off') {
+    return job(id, cmd, async () => {
+      installer.setEnabled(id, false);
+      const r = await runtime.stop(id);
+      const l = r.left;
+      return { ...r, note: l ? `거둠: 창 ${l.windows} · 타이머 ${l.timers} · 프로세스 ${l.processes} · 리스너 ${l.listeners}` : null };
+    });
+  }
+  return { ok: false, why: '모르는 명령' };
+}
+
+function metrics() {
+  const m = app.getAppMetrics();
+  return { processes: m.length, mb: Math.round(m.reduce((s, p) => s + (p.memory ? p.memory.workingSetSize : 0), 0) / 1024),
+    byType: m.reduce((o, p) => { o[p.type] = (o[p.type] || 0) + 1; return o; }, {}),
+    mbByType: m.reduce((o, p) => { o[p.type] = (o[p.type] || 0) + Math.round((p.memory ? p.memory.workingSetSize : 0) / 1024); return o; }, {}),
+    privateMb: Math.round(m.reduce((s, p) => s + (p.memory && p.memory.privateBytes ? p.memory.privateBytes : 0), 0) / 1024) };
+}
+
+// ---------------------------------------------------------------- the windows
+function openSettings() {
+  if (settings && !settings.isDestroyed()) { settings.show(); settings.focus(); return; }
+  settings = new BrowserWindow({
+    width: 560, height: 700, minWidth: 420, minHeight: 420, show: false, title: '확장 프로그램 — 모빙기 애드온', autoHideMenuBar: true,
+    backgroundColor: '#16191f', webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+  });
+  // the layers (user 2026-11-30, docs/DESIGN.md §1-1): the host's dialogs above the widgets - raise() puts it back up
+  settings.setAlwaysOnTop(true, 'screen-saver');
+  settings.loadFile(path.join(__dirname, 'settings.html'));
+  settings.once('ready-to-show', () => { settings.show(); restack(); });
+  settings.on('closed', () => { settings = null; });
+}
+
+// ---------------------------------------------------------------- the widget (user 2026-11-30: it is a widget like the
+// overlays, so their rules - the shared copies as they are): the game window tracked (gamewin.ps1), hidden while there
+// is no game (nogame.js - the tray brings it and the settings back), the ☰ on a round shadow, ☰ press-drag to move it
+// (dock.js - snapped to the game window's edges, else where it is dropped; it does not push other overlays aside,
+// user 2026-11-30) (no lock: user 2026-12-01 - it is the ☰ alone), click-through from the cursor (hitpoll.js).
+const dockLib = require('./shared/dock');
+const ctxLib = require('./shared/ctxmenu');
+const hitpoll = require('./shared/hitpoll');
+const nogameLib = require('./shared/nogame');
+const { spawn } = require('child_process');
+const { Tray, nativeImage } = require('electron');
+
+const REF_GAME_HEIGHT = 1080;
+const FAKE_GAME = process.env.MOBINGI_ADDON_FAKE_GAME || '';   // tests: "x,y,w,h" - no tracker, no tray
+const WDEFAULTS = { width: 132, align: 'right', dx: dockLib.GAP, fy: 0.12, valign: 'top', fyb: 0.9, scale: 100, noGame: 'hide', show: 'always', opacity: 1 };
+const W = () => ({ ...WDEFAULTS, ...(cfg.widget || {}) });
+const saveW = (p) => saveCfg({ widget: { ...(cfg.widget || {}), ...p } });
+
+let game = { found: false };
+let lastRect = null;
+let zoom = 1;
+let height = 40;
+let appMode = false;            // no game and "창" chosen: a plain window where the user put it
+let interactive = false;
+let dock = null;
+let ctx = null;                  // the ☰ menu (shared/ctxmenu.js)
+let hits = null;
+let noGame = null;
+let tray = null;
+const tracker = { proc: null };
+let quitting = false;
+
+const toWidget = (obj) => { if (widget && !widget.isDestroyed()) widget.webContents.send('feed', obj); };
+function gameRectDip() {
+  if (!game.found) return null;
+  if (!game.minimized && game.rect && game.rect[2] > 0 && game.rect[3] > 0) lastRect = game.rect;
+  if (!lastRect) return null;
+  const [x, y, w, h] = lastRect;
+  return screen.screenToDipRect(null, { x, y, width: w, height: h });
+}
+const isDragging = () => !!(dock && dock.active());
+const hiddenNow = () => W().show === 'hidden' || !!(noGame && noGame.hidden());
+
+function place() {
+  if (!widget || widget.isDestroyed() || isDragging()) return;
+  const c = W();
+  const g = gameRectDip();
+  const z = (g ? Math.max(0.75, Math.min(1.6, g.height / REF_GAME_HEIGHT)) : 1) * (c.scale / 100);
+  if (Math.abs(z - zoom) > 0.01) { zoom = z; widget.webContents.setZoomFactor(zoom); }
+  const w = Math.round(c.width * zoom);
+  let { x, y } = { x: 0, y: 0 };
+  let h = Math.max(24, Math.round(height * zoom));
+  if (appMode) {
+    const b = widget.getBounds();
+    const a = screen.getDisplayMatching(b).workArea;
+    const p = c.appPos || { x: a.x + a.width - w - 16, y: a.y + 80 };
+    x = Math.max(a.x, Math.min(p.x, a.x + a.width - w));
+    y = Math.max(a.y, Math.min(p.y, a.y + a.height - h));
+  } else if (g) {
+    // the position (user 2026-12-01, dock.js): an old setting (align + dx) becomes dock + m / cx once - the same spot
+    if (c.dock === undefined) saveW(dockLib.migrate(c, g, zoom));
+    const r = dockLib.areaRect(g, { ...W(), maxH: height }, zoom);
+    ({ x, y, h } = r);
+  } else {
+    const a = screen.getPrimaryDisplay().workArea;
+    x = a.x + a.width - w - 16;
+    y = a.y + 80;
+  }
+  widget.setBounds({ x, y, width: w, height: h });
+  toWidget(sideState());
+  updateVisibility();
+}
+function updateVisibility() {
+  if (!widget || widget.isDestroyed()) return;
+  let visible;
+  if (hiddenNow()) visible = false;
+  else if (appMode || W().show === 'always') visible = true;
+  else visible = !game.found ? true : (!game.minimized && (game.front === 'game' || game.front === 'self'));
+  if (visible && !widget.isVisible()) widget.showInactive();
+  if (!visible && widget.isVisible()) widget.hide();
+  if (visible) raise();
+}
+function raise() {
+  if (!widget || widget.isDestroyed()) return;
+  restackNow();
+}
+// The layers, in one place (user 2026-11-30; the bug 2026-12-01: 망호 스캐너's notice under this settings window):
+// the widgets (this ☰ and the add-ons' overlays - they raise themselves) < every add-on's toasts < this settings window
+// < every add-on's dialogs (notice, update, 앱 로그, cards - one opened by a button here comes up over it) < menus.
+// Run on this host's 2 s raise, when the settings open, and whenever an add-on shows or raises a window (runtime:
+// setLayers) - once per burst (a microtask: not an add-on's timer).
+let stackQueued = false;
+let lastStack = [];
+function restack() {
+  if (stackQueued) return;
+  stackQueued = true;
+  queueMicrotask(() => { stackQueued = false; restackNow(); });
+}
+// The widgets' own order (user 2026-12-01: "상호작용 시 맨 위로 올라옴, 평소에는 각 위젯 간 depth 관계 유지"): one stack,
+// bottom first - 'host' (this ☰) and the running add-ons by id. An add-on does not raise its own widgets (runtime: the
+// host orders them); this host raises them in the stack's order, each add-on's in its own order. A click, a drag or a
+// menu on one (runtime onInteract, the ☰'s own mouseDown) puts it on top; passing the mouse over does not. Switched
+// on = on top.
+let wstack = ['host'];
+let lastWidgets = [];
+function toFront(id) { wstack = [...wstack.filter((x) => x !== id), id]; }
+function widgetOrder() { return wstack.filter((id) => id === 'host' || services.runtime.state(id).running); }
+function interacted(id) { toFront(id); restack(); }
+function restackNow() {
+  if (ctx && ctx.isOpen && ctx.isOpen()) return;          // (a menu open: nothing moves over it)
+  const rt = services.runtime;
+  const wins = [];
+  const names = [];
+  for (const id of widgetOrder()) {
+    if (id === 'host') {
+      if (widget && !widget.isDestroyed() && widget.isVisible() && !appMode) { widget.setAlwaysOnTop(true, 'screen-saver'); wins.push(widget); names.push('host'); }
+    } else if (rt.widgetsOf) {
+      for (const w of rt.widgetsOf(id)) { wins.push(w); names.push(`${id}:${w.getTitle()}`); }
+    }
+  }
+  const L = rt.layers ? rt.layers() : { toast: [], dialog: [], menu: [] };
+  const card = confirmUi.window();                         // (the 삭제 card: over the settings it was asked from)
+  const mine = [settings, card].filter((w) => w && !w.isDestroyed() && w.isVisible());
+  const order = [...L.toast, ...mine, ...L.dialog, ...L.menu];
+  const hostDialogs = () => { for (const d of [uui, consent, logUi]) if (d && d.keepTop) d.keepTop(); };
+  const move = () => {
+    for (const w of wins) { try { if (!w.isDestroyed()) w.moveTop(); } catch { /* gone */ } }
+    for (const w of [...L.toast, ...mine]) { try { if (!w.isDestroyed()) { w.setAlwaysOnTop(true, 'screen-saver'); w.moveTop(); } } catch { /* gone */ } }
+    hostDialogs();                       // the update window, the notice (with the settings: under the add-ons' dialogs)
+    for (const w of [...L.dialog, ...L.menu]) { try { if (!w.isDestroyed()) { w.setAlwaysOnTop(true, 'screen-saver'); w.moveTop(); } } catch { /* gone */ } }
+  };
+  if (rt.quietly) rt.quietly(move); else move();
+  lastStack = order.map((w) => (w === settings ? 'settings' : w === card ? 'confirm' : `${rt.kindOf ? rt.kindOf(w) : '?'}:${w.getTitle()}`));
+  lastWidgets = names;
+}
+if (services.runtime.setLayers) services.runtime.setLayers(restack);
+if (services.runtime.orderWidgets) services.runtime.orderWidgets(true, interacted);
+// an add-on's own 종료 (its ☰ / tray): it is off and stays off - the next host start does not bring it back (user
+// 2026-12-01: "종료 버튼을 누르면 각 모듈이 꺼지고 disable 상태"); its row says so
+if (services.runtime.setOnQuit) {
+  services.runtime.setOnQuit((id) => {
+    services.installer.setEnabled(id, false);
+    const done = { cmd: 'off', ok: true, why: null, note: '애드온의 종료로 꺼짐 — 다시 쓰려면 켜기', at: new Date().toISOString() };
+    logLine('info', id, '애드온의 종료로 꺼짐');
+    results.set(id, done);
+    history.push({ id, ...done });
+    if (history.length > 30) history.shift();
+    tell();
+    restack();
+  });
+}
+function setMode(on) {
+  if (on === appMode || !widget || widget.isDestroyed()) return;
+  appMode = on;
+  widget.setAlwaysOnTop(!on, 'screen-saver');
+  widget.setIgnoreMouseEvents(!on, { forward: true });
+  interactive = on;
+  place();
+}
+function onDrop(r) {
+  if (r.appPos) saveW({ appPos: r.appPos });
+  else saveW({ dock: r.dock, m: r.m, cx: r.cx, align: r.align, dx: r.dx, fy: r.fy, valign: r.valign, fyb: r.fyb });
+  toWidget({ type: 'window', align: W().align });
+  if (!appMode && widget && !widget.isDestroyed()) { widget.setIgnoreMouseEvents(true, { forward: true }); interactive = false; }
+  place();
+}
+// the widget is the ☰ alone (user 2026-12-01: "작게 보여지는 상태를 기본 상태로 하고 잠금 기능을 없애주세요"), on the side
+// it hangs on (dock.js hpos: docked left / right -> that side, else the middle)
+function sideState() { return { type: 'side', across: gameRectDip() ? dockLib.hpos(W()) : 'right' }; }
+function widgetState() {
+  const inst = services.installer.installed();
+  // add-on updates are the host's (user 2026-11-30, DESIGN §6-6): an installed one with a newer version in the list
+  // is counted on the band; 설정 → 업데이트 installs it
+  let updates = 0;
+  try {
+    for (const a of entries().apps) if (a.ok && inst[a.id] && catalog.compare(a.version, inst[a.id].version) > 0) updates += 1;
+  } catch { /* no list: none to show */ }
+  return { type: 'state', installed: Object.keys(inst).length, running: Object.keys(inst).filter((id) => services.runtime.state(id).running).length, updates };
+}
+
+function openWidget() {
+  const c = W();
+  widget = new BrowserWindow({
+    width: c.width, height, show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, resizable: false,
+    focusable: false, skipTaskbar: true, alwaysOnTop: true, title: 'mobingi-addon',
+    webPreferences: { preload: path.join(__dirname, 'widget-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  widget.setAlwaysOnTop(true, 'screen-saver');
+  widget.setIgnoreMouseEvents(true, { forward: true });
+  widget.setOpacity(c.opacity || 1);
+  widget.loadFile(path.join(__dirname, 'widget.html'));
+  // a press on the ☰ (a click, the start of a drag): the host's widget to the front of the widgets
+  widget.webContents.on('input-event', (_e, i) => { if (i && i.type === 'mouseDown') interacted('host'); });
+  widget.webContents.on('did-finish-load', () => {
+    if (uui) uui.pageState();
+    // an update waits for this, else it rolls back (a developer's copy takes none: it leaves the file alone)
+    if (!DEV) updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), app.getVersion());
+    widget.webContents.setZoomFactor(zoom);
+    toWidget({ type: 'window', align: W().align });
+    toWidget(widgetState());
+    place();
+  });
+  widget.on('closed', () => { widget = null; });
+
+  hits = hitpoll.create({
+    win: widget, zoom: () => zoom,
+    hold: () => isDragging() || appMode, onNear: () => {},
+    get: () => interactive,
+    set: (on) => { interactive = on; widget.setIgnoreMouseEvents(!on, { forward: true }); },
+  });
+  dock = dockLib.create({
+    win: widget, name: FAKE_GAME ? 'mobingi-addon-test' : 'mobingi-addon', title: 'mobingi-addon',
+    gameRect: gameRectDip, appMode: () => appMode, valign: () => W().valign, dock: () => W().dock,
+    cursor: () => screen.getCursorScreenPoint(),
+    onState: (s) => toWidget({ type: 'movemode', ...s }),
+    onDrop,
+  });
+  noGame = nogameLib.create({
+    setting: () => W().noGame, quiet: false, setMode,
+    onHide: () => { updateVisibility(); updateTray(); }, onShow: () => { updateVisibility(); updateTray(); },
+  });
+}
+
+ipcMain.on('ui', (e, action, arg) => {
+  if (!widget || widget.isDestroyed() || e.sender !== widget.webContents) return;
+  if (action === 'hits') { if (hits) hits.setRects(arg); } else if (action === 'near') { if (hits) hits.setNear(arg); } else if (action === 'keep') { if (hits) hits.setKeep(arg); } else if (action === 'menu') popupMenu();
+  else if (action === 'update-show') { if (uui) uui.menuAct('upd-show'); }
+  else if (action === 'drag-start') { if (dock) dock.start(); } else if (action === 'drag-end' || action === 'drop') { if (dock) dock.end(); } else if (action === 'height') {
+    const h = Math.max(20, Math.ceil(Number(arg) || 0));
+    if (h !== height) { height = h; place(); }
+  }
+});
+
+function startTracker() {
+  const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const proc = spawn(fs.existsSync(ps) ? ps : 'powershell.exe',
+    ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'gamewin.ps1'), '-Owner', String(process.pid)],
+    { windowsHide: true });
+  tracker.proc = proc;
+  let buf = '';
+  let lines = 0;
+  proc.stdout.setEncoding('utf8');
+  proc.stdout.on('data', (chunk) => {
+    buf += chunk;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      try { game = JSON.parse(line); } catch { continue; }
+      lines += 1;
+      if (noGame) noGame.tick(game.found);
+      place();
+    }
+  });
+  proc.on('exit', () => {
+    tracker.proc = null;
+    if (quitting) return;
+    if (!lines) game = { found: false };
+    setTimeout(startTracker, lines ? 2000 : 30000);
+  });
+}
+
+function updateTray() {
+  if (!tray) return;
+  tray.setToolTip(`mobingi-addon${hiddenNow() ? ' (숨김)' : ''}`);
+}
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray.png')));
+  // the ☰ menu's own items (ctxmenu.toNative - user 2026-12-01: the tray's menu the same); a click: 확장 프로그램
+  tray.on('click', () => openSettings());
+  tray.on('right-click', () => tray.popUpContextMenu(ctxLib.toNative(menuItems(), menuAct)));
+  updateTray();
+}
+
+// ---------------------------------------------------------------- the ☰ menu (user 2026-12-01: "클릭 시 모달 설정 창이
+// 바로 뜨는 게 아니라, 타 위젯처럼 컨텍스트 메뉴") - the overlays' shared menu (ctxmenu.js): 확장 프로그램 (the add-on
+// manager) first; the host's own settings here, not in that window - the update line, 이용 안내, 부팅 시 자동 실행,
+// 앱 로그, and 호스트 끄기 at the end of the icon bar (the overlays' 종료 place). The tray shows the same items.
+function menuItems() {
+  const st = widgetState();
+  const items = [];
+  items.push({ type: 'title', label: NAME, dot: st.running ? 'ok' : 'idle',
+    value: st.running ? `애드온 ${st.running}개 켜짐` : st.installed ? `애드온 ${st.installed}개 · 꺼짐` : '애드온 없음' });
+  items.push({ type: 'item', id: 'extensions', label: st.updates ? `확장 프로그램 · 업데이트 ${st.updates}` : '확장 프로그램',
+    tip: '애드온 설치 · 업데이트 · 켜기 · 끄기 · 삭제' });
+  items.push({ type: 'sep' });
+  items.push(...(uui ? uui.menuItems() : []));
+  items.push({ type: 'sep' });
+  items.push({
+    type: 'bar', end: { id: 'quit', icon: 'power', text: '종료', label: '호스트 끄기', tip: '켜 둔 애드온까지 모두 끕니다' },
+    buttons: [
+      { id: 'notice', icon: 'info', label: '이용 안내 보기' },
+      autostart.button(),                    // 부팅 시 자동 실행 (a source copy: greyed)
+      { id: 'applog', icon: 'log', label: '앱 로그 보기' },
+    ],
+  });
+  return items;
+}
+// -> keep the menu open (the line changed in place)?
+function menuAct(id, opt) {
+  if (id.startsWith('upd-')) return uui ? uui.menuAct(id) : false;
+  switch (id) {
+    case 'extensions': openSettings(); return false;
+    case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: 1, near: gameRectDip }); return false;
+    case 'autostart': autostartFail = null; return autostart.set(opt === 'on');
+    case 'applog': logCard(); return false;
+    case 'quit': services.runtime.stopAll(); app.quit(); return false;
+    default: return false;
+  }
+}
+function popupMenu() {
+  if (!widget || widget.isDestroyed()) return;
+  if (!ctx) ctx = ctxLib.create();
+  const p = screen.getCursorScreenPoint();
+  ctx.open({
+    anchor: { x: p.x, y: p.y + 6, right: W().align !== 'left', top: p.y - 6, up: !appMode && W().valign === 'bottom', beside: widget.getBounds() },
+    zoom, build: menuItems, act: menuAct,
+  });
+}
+
+function startWidget() {
+  openWidget();
+  if (FAKE_GAME) {
+    game = { found: true, rect: FAKE_GAME.split(',').map(Number), minimized: false, front: 'game' };
+    place();
+    return;
+  }
+  createTray();
+  startTracker();
+  setInterval(raise, 2000);
+  setInterval(() => { if (noGame) noGame.tick(game.found); }, 1000);
+  setInterval(() => { refreshList().then(() => toWidget(widgetState())); }, 30 * 60 * 1000);   // the list read again: new add-on versions on the band
+  app.on('before-quit', () => {
+    quitting = true;
+    if (applog) applog.close();
+    try { if (tracker.proc) tracker.proc.kill(); } catch { /* gone */ }
+  });
+}
+
+ipcMain.handle('host', (e, cmd, arg) => {
+  if (![widget, settings].some((w) => w && !w.isDestroyed() && w.webContents === e.sender)) return null;
+  if (cmd === 'list') return list();
+  if (cmd === 'metrics') return metrics();
+  if (cmd === 'open-settings') { openSettings(); return true; }
+  if (cmd === 'quit') { services.runtime.stopAll(); app.quit(); return true; }
+  if (cmd === 'upd') { const keep = uui ? uui.menuAct(String(arg || '')) : false; tell(); return keep; }
+  if (cmd === 'applog') { logCard(); return true; }
+  if (cmd === 'notice') { consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: 1, near: () => (settings && !settings.isDestroyed() ? settings.getBounds() : gameRectDip()) }); return true; }
+  if (cmd === 'autostart') { autostartFail = null; const ok = autostart.set(!!arg); tell(); return ok; }
+  return act(cmd, arg);
+});
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => openSettings());
+  app.on('window-all-closed', () => {});          // the add-ons' windows come and go; the widget keeps the host
+  app.whenReady().then(async () => {
+    uui = makeUpdateUi();
+    logLine('info', NAME, `시작 · ${app.getVersion()}`);
+    if (process.env.UPDATE_DEMO) { await uui.demo(process.env.UPDATE_DEMO); app.quit(); return; }
+    if (process.env.MOBINGI_UPDATE_SELFTEST) { await uui.selfTest(process.env.MOBINGI_UPDATE_SELFTEST); return; }
+    // 이용 안내 (user 2026-12-01: 1판): first run, or this version's notice newer than the agreed one - asked before
+    // anything starts; with the old version kept aside (an update), going back is offered instead of quitting
+    const noticeV = consent.noticeVersion(__dirname);
+    if ((cfg.notice || 0) < noticeV) {
+      const guard = app.isPackaged && !DEV && uui.hasPrevious();
+      const onShown = () => { if (!DEV) updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), app.getVersion()); };
+      const answer = await consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: guard ? 'guard' : 'ask', onShown, zoom: 1, seen: cfg.notice || 0 });
+      if (answer === 'rollback') { uui.rollback(); return; }
+      if (answer !== true) { app.quit(); return; }
+      saveCfg({ notice: noticeV, noticeAt: new Date().toISOString() });
+    }
+    autostart.sync();                 // the login item as the setting says (a source copy: nothing - 'source')
+    startWidget();
+    await refreshList();
+    // what was on when the host last ran comes back on - unless its standalone app runs now (said on its row)
+    for (const [id, i] of Object.entries(services.installer.installed())) {
+      const entry = entries().apps.find((a) => a.id === id);
+      if (!i.enabled || !entry) continue;
+      if (services.impl !== 'stub' && await standalone.running(id) === true) {
+        results.set(id, { cmd: 'on', ok: false, why: `따로 설치된 ${entry.name}이(가) 실행 중 — 그쪽을 끄고 켜세요`, at: new Date().toISOString() });
+        continue;
+      }
+      if ((await services.runtime.start(entry, {})).ok) toFront(id);
+    }
+    tell();
+    if (process.env.MOBINGI_ADDON_SETTINGS) openSettings();
+    uui.start();
+    setTimeout(() => uui.afterStart(), 4000);      // "x.y.z로 업데이트됨" / "되돌렸습니다"
+    if (app.isPackaged) setTimeout(() => updater.cleanup(path.join(process.resourcesPath, '.update'), app.getVersion()), 90 * 1000);
+  });
+}
+
+module.exports = { list, act, metrics, services, DATA, raise, layers: () => lastStack, widgets: () => lastWidgets, menuItems, menuAct, openSettings, menu: () => ctx };

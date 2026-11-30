@@ -1,0 +1,38 @@
+{
+ "format": 1,
+ "updated": "2026-11-29",
+ "note": "로컬 컨셉 — 실제 피드가 아님 (scripts/make-local-feed.js)",
+ "apps": [
+  {
+   "id": "mangho-scanner",
+   "name": "망호 스캐너",
+   "source": "../../mangho-scanner",
+   "summary": "에반 갤러리 망호 말머리 최근 글을 게임 창 옆에 — 출항한 글은 흐리게.",
+   "permissions": [
+    "net",
+    "overlay"
+   ],
+   "hosts": [
+    "gall.dcinside.com",
+    "dcimg5.dcinside.com"
+   ],
+   "version": "1.16.0",
+   "main": "src/main.js",
+   "min_host": "0.1.0",
+   "digest": "706504d01fa0247cd55c4eedf88e452e8b767e9c00b852bcbdd36ee9398c1ad4"
+  },
+  {
+   "id": "homework-helper",
+   "name": "숙제도우미",
+   "source": "../../homework-helper",
+   "summary": "캐릭터별 일일 · 주간 숙제 체크리스트 (게임은 건드리지 않음).",
+   "permissions": [
+    "overlay"
+   ],
+   "version": "0.1.0",
+   "main": "src/main.js",
+   "min_host": "0.1.0",
+   "digest": "27dc7252aab0537a8f38c55e7ec4e9dcf1d21f05261599454a73da2f2f8c7cf5"
+  }
+ ]
+}

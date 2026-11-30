@@ -1,0 +1,17 @@
+{
+  "name": "mobingi-addon",
+  "version": "1.0.0",
+  "private": true,
+  "description": "모빙기 애드온 — 마비노기 모바일 오버레이 애드온 허브(작은 ☰ 하나 + 설정 창에서 애드온 받기·켜기·끄기)",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/run.js",
+    "feed": "node scripts/make-local-feed.js"
+  },
+  "devDependencies": {
+    "@electron/fuses": "2.1.3",
+    "@electron/packager": "20.3.0",
+    "electron": "45.3.1"
+  }
+}

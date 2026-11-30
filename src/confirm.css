@@ -1,0 +1,8 @@
+/* the confirm card (confirm-ui.js): the shared dialog card (shared/update.css) plus the one thing it has not - a red
+   button for what cannot be undone */
+.grow { flex: 1; }
+button.primary.danger { background: #d8493d; border-color: #d8493d; color: #fff; }
+/* the card's one choice (remove: "데이터도 지우기", off unless asked) */
+.checkrow { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; color: #cfcabe; font-size: 12.5px; cursor: pointer; }
+.checkrow[hidden] { display: none; }
+.checkrow input { margin: 0; accent-color: #d8493d; }

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
+<title>확장 프로그램 — 모빙기 애드온</title>
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<header>
+  <h1>확장 프로그램</h1>
+  <span id="demo" class="demo" hidden title="이 로컬 판은 흐름만 보여 줍니다 — 내려받기 · 켜기 · 삭제가 실제로 일어나지 않습니다">시연</span>
+  <span id="host" class="dim"></span>
+</header>
+<main>
+  <div id="error" class="error" hidden></div>
+  <div id="apps"></div>
+  <p class="dim small note">따로 설치한 앱과 데이터를 나누지 않습니다 — 옮기려면 앱의 내보내기 · 가져오기.</p>
+  <section>
+    <h2>최근 작업</h2>
+    <ol id="history" class="history"></ol>
+  </section>
+  <!-- (the host's own settings - updates, 부팅 시 자동 실행, 이용 안내, 앱 로그, 호스트 끄기 - are in the ☰ menu: user 2026-12-01) -->
+  <section class="foot">
+    <span id="mem" class="dim small"></span>
+  </section>
+</main>
+<script src="settings.js"></script>
+</body>
+</html>
