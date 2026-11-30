@@ -22,7 +22,7 @@ const APPS = {
   'mangho-scanner': { name: '망호 스캐너', summary: '에반 갤러리 망호 말머리 최근 글을 게임 창 옆에 — 출항한 글은 흐리게.', permissions: ['net', 'overlay'], hosts: ['gall.dcinside.com', 'dcimg5.dcinside.com'] },
   'homework-helper': { name: '숙제도우미', summary: '캐릭터별 일일 · 주간 숙제 체크리스트 (게임은 건드리지 않음).', permissions: ['overlay'] },
   'scroll-widget': { name: '주간 납품 위젯', summary: '주간 납품 스크롤 진행 — 캐릭터별 생활 스킬 · 재료 · 창고', permissions: ['connector.read', 'connector.paid', 'overlay'], early: true, package: 'mobingi-scroll-widget' },
-  'weight-widget': { name: '무게추', summary: '보관처별 무게 · 수량 트리맵 (AI 커넥터 무료 조회만)', permissions: ['connector.read', 'overlay'] },
+  'weight-widget': { name: '무게추', summary: '보관처별 무게·수량을 트리맵으로', permissions: ['connector.read', 'overlay'], early: true, package: 'weight-widget' },
 };
 const DIGEST = '0'.repeat(64);       // (catalog's shape; nothing is checked for a linked folder)
 
