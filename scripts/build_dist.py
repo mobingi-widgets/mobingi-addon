@@ -43,7 +43,7 @@ NAME = "모빙기 애드온"
 APP_ID = "mobingi-addon"
 SIBLING = "mangho-scanner"            # an overlay beside it: src/shared/ must match its copy byte for byte
 KEY_LIKE = re.compile(r"(\.pem$|\.key$|minisign|\.credentials)", re.I)
-TEXT_EXT = (".js", ".html", ".css", ".json", ".md", ".py", ".ps1", ".bat", ".txt")
+TEXT_EXT = (".js", ".html", ".css", ".json", ".md", ".py", ".ps1", ".bat", ".cmd", ".txt")
 
 
 def leaks(text):
@@ -154,7 +154,8 @@ def build_app(build):
         "src/notice.html", "src/catalog.js", "assets/icon.png", "assets/tray.png",
         "src/services/index.js", "src/services/source-feed.js", "src/services/installer-feed.js", "src/services/runtime-inprocess.js",
         "src/services/minisig.js", "src/services/net.js", "src/services/standalone.js",
-        "src/shared/updater.js", "src/shared/blake2b.js", "src/shared/apply-update.ps1", "src/shared/applog.js",
+        "src/shared/updater.js", "src/shared/blake2b.js", "src/shared/apply-update.ps1", 
+        "src/shared/agent.js", "src/shared/mobingi-agent.ps1", "src/shared/mobingi-agent.cmd", "src/shared/applog.js",
         "src/shared/notice.css", "src/shared/notice.js")]
     for need in need:
         if not os.path.exists(os.path.join(app, need)):
@@ -247,7 +248,7 @@ def not_ascii():
     for base, dirs, names in os.walk(HERE):
         dirs[:] = [d for d in dirs if d not in ("node_modules", "dist", "out") and not d.startswith(".")]
         for n in names:
-            if n.endswith((".bat", ".ps1")):
+            if n.endswith((".bat", ".cmd", ".ps1")):
                 with open(os.path.join(base, n), "rb") as fh:
                     if any(b > 127 for b in fh.read()):
                         bad.append(os.path.relpath(os.path.join(base, n), HERE))
