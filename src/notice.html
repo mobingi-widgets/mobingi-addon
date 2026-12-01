@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="notice-version" content="2">
+<meta name="notice-version" content="3">
 <meta name="notice-marked-from" content="1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-1PKXk10vqcNDlfz2MQiZE/spAWYa3siael28NmywQy0='">
 <title>모빙기 애드온 — 이용 안내</title>
@@ -88,6 +88,13 @@
     <li data-since="2"><code>github.com</code>과 <code>release-assets.githubusercontent.com</code> 등 GitHub의 다운로드 서버, 베타 받기를 켰을 때 릴리스 목록을 읽는 <code>api.github.com</code>에만 접속합니다. 애드온 목록·애드온 파일·이 앱의 새 버전, 모두 공개키로 서명을 확인합니다. 이 앱의 새 버전은 켤 때와 6시간마다 확인합니다.</li>
     <li>켠 애드온의 접속은 그 애드온의 이용 안내에 따릅니다.</li>
   </ul>
+  <h2>에이전트 창구</h2>
+  <ul>
+    <li data-since="3">이 PC의 AI 에이전트(명령줄 도구 <code>mobingi-agent</code>)가 이 앱의 상태를 읽고 조작할 수 있는 창구를 엽니다. 늘 켜져 있습니다.</li>
+    <li data-since="3">창구는 이 PC 안(<code>127.0.0.1</code>)에서만 열리고, 앱을 켤 때마다 새로 만드는 토큰이 있어야 쓸 수 있습니다. 다른 PC나 웹 브라우저에서는 닿지 않습니다. 주소와 토큰은 <code>%APPDATA%\mobingi-agent\</code>에 두고 앱을 끄면 지웁니다.</li>
+    <li data-since="3">에이전트가 한 일은 앱 로그에 남습니다(누가 · 무엇을 · 결과, 비밀 값은 가림). 이용 안내 동의는 사람만 할 수 있습니다.</li>
+    <li data-since="3">에이전트도 애드온을 설치 · 업데이트 · 켜기 · 끄기 · 삭제하고, 앱 데이터를 지울 수 있습니다. 받은 파일의 서명 확인은 같습니다.</li>
+  </ul>
   <h2>다시 보기와 삭제</h2>
   <ul>
     <li>☰ 메뉴 → <b>이용 안내 보기</b>에서 다시 볼 수 있습니다.</li>
@@ -95,7 +102,7 @@
   </ul>
 </main>
 <footer>
-  <span class="ver">이용 안내 2판 · 2026-11-30</span>
+  <span class="ver">이용 안내 3판 · 2026-12-02</span>
   <span id="buttons"></span>
 </footer>
 <script src="notice.js"></script>
