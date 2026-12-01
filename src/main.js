@@ -307,7 +307,8 @@ async function act(cmd, id, opts = {}) {
   if (cmd === 'purge') {
     if (services.installer.installed()[id]) return { ok: false, why: '설치된 애드온 — 삭제 카드의 체크로 지웁니다' };
     if (leftoverOf(id) === null) return { ok: false, why: '남은 데이터 없음' };
-    const a = await confirmUi.ask({ title: `${entry.name} 데이터 지우기`, body: '삭제한 뒤 남아 있던 이 애드온의 데이터(설정 · 기록)를 지웁니다. 되돌릴 수 없습니다.', yes: '지우기', danger: true });
+    // (opts.agent: the agent window's addon.purge - asked there with --yes, user 2026-12-02 D3)
+    const a = opts.agent ? {} : await confirmUi.ask({ title: `${entry.name} 데이터 지우기`, body: '삭제한 뒤 남아 있던 이 애드온의 데이터(설정 · 기록)를 지웁니다. 되돌릴 수 없습니다.', yes: '지우기', danger: true });
     if (!a) return { ok: false, cancelled: true };
     return job(id, cmd, async () => {
       fs.rmSync(dataOf(id), { recursive: true, force: true });
@@ -317,7 +318,7 @@ async function act(cmd, id, opts = {}) {
   }
   if (cmd === 'remove') {
     // asked first (user 2026-12-01: the confirm card; the add-on's own data kept unless ticked)
-    const a = await confirmUi.ask({ title: `${entry.name} 삭제`, body: '애드온 파일을 지웁니다. 다시 쓰려면 다시 설치합니다.', yes: '삭제', danger: true,
+    const a = opts.agent ? { check: !!opts.purge } : await confirmUi.ask({ title: `${entry.name} 삭제`, body: '애드온 파일을 지웁니다. 다시 쓰려면 다시 설치합니다.', yes: '삭제', danger: true,
       check: { label: '이 애드온의 데이터(설정 · 기록)도 지우기', checked: false } });
     if (!a) return { ok: false, cancelled: true };
     return job(id, cmd, async (onStep) => { await runtime.stop(id); return installer.remove(id, { onStep, purge: a.check }); });
@@ -344,6 +345,95 @@ async function act(cmd, id, opts = {}) {
     });
   }
   return { ok: false, why: '모르는 명령' };
+}
+
+// ---------------------------------------------------------------- the agent window (user 2026-12-02)
+// shared/agent.js: always on, 127.0.0.1 + a token; this host answers for itself and brokers its add-ons (each add-on's
+// own commands registered from inside it; their update.* are the host's addon.check / addon.update). Everything the
+// settings window does, an agent can (D3: install, remove, data too - what cannot be undone asks for --yes); the
+// notices' consent stays with a person (a new add-on shows its own when it starts).
+const agentLib = require('./shared/agent');
+let agentCh = null;
+let noticeNow = 0;
+const AGENT_DIR = process.env.MOBINGI_AGENT_DIR
+  || (process.env.MOBINGI_ADDON_DATA ? path.join(DATA, 'agent') : path.join(REAL_APPDATA || app.getPath('appData'), 'mobingi-agent'));
+function agentAddon(a, inst) {
+  const i = inst[a.id] || null;
+  const st = services.runtime.state(a.id);
+  const r = results.get(a.id);
+  return {
+    id: a.id, name: a.name, latest: a.version || null, installed: i ? i.version : null, enabled: !!(i && i.enabled), running: !!st.running,
+    update: !!(i && a.version && catalog.compare(a.version, i.version) > 0), early: !!a.early, beta: !!a.beta,
+    ...(a.ok === false ? { blocked: a.why || true } : {}), ...(jobs.get(a.id) ? { job: jobs.get(a.id).cmd } : {}),
+    ...(r && !r.ok ? { last: `${r.cmd} 안 됨: ${r.why || ''}` } : {}),
+  };
+}
+function agentAddons() {
+  const inst = services.installer.installed();
+  return entries().apps.map((a) => agentAddon(a, inst));
+}
+const knownId = (id) => {
+  if (!entries().apps.some((a) => a.id === id)) throw agentLib.fail('bad_args', `목록에 없는 애드온: ${id} (addons로 확인)`);
+  return id;
+};
+async function agentAct(cmd, id, opts = {}) {
+  const r = await act(cmd, id, { ...opts, agent: true });
+  if (!r || !r.ok) throw agentLib.fail(r && r.cancelled ? 'cancelled' : 'not_now', (r && r.why) || '안 됨');
+  const now = agentAddons().find((a) => a.id === id);
+  return { ok: true, ...(r.note ? { note: r.note } : {}), ...(r.then ? { then: `${r.then.cmd} 안 됨: ${r.then.why || ''}` } : {}), addon: now || { id, removed: true } };
+}
+const ID = { name: 'id', required: true, doc: '애드온 id (addons의 id)' };
+const hostCommands = () => [
+  { name: 'addons', kind: 'read', summary: '애드온 목록: 설치 판 · 최신 판 · 켬/끔 · 실행 중 · 새 판 · 얼리 액세스',
+    returns: 'id · name · latest · installed · enabled · running · update · early …', handler: async () => agentAddons() },
+  { name: 'addon.check', kind: 'free', summary: '애드온 목록 · 새 판을 GitHub에서 다시 읽기(서명 확인)', args: [{ name: 'id', doc: '이 애드온만 보기(없으면 전부)' }],
+    handler: async (a) => {
+      await refreshList();
+      const all = agentAddons();
+      if (a.id && a.id !== 'all') { knownId(a.id); return all.filter((x) => x.id === a.id); }
+      return all;
+    } },
+  { name: 'addon.update', kind: 'free', summary: '설치한 애드온을 새 판으로(켜져 있던 것은 다시 켜짐)', args: [{ name: 'id', required: true, doc: '애드온 id 또는 all(새 판이 있는 것 전부)' }],
+    notes: ['새 판의 이용 안내가 바뀌었으면 애드온이 켜질 때 화면에 동의 창이 뜸 — 사람이 동의해야 그 애드온의 창구가 열림'],
+    handler: async (a) => {
+      if (a.id !== 'all') { knownId(a.id); return agentAct('update', a.id); }
+      const todo = agentAddons().filter((x) => x.update);
+      const out = [];
+      for (const x of todo) {
+        const r = await act('update', x.id, { agent: true });
+        out.push({ id: x.id, ok: !!(r && r.ok), ...(r && !r.ok ? { why: r.why } : {}) });
+      }
+      return { updated: out.filter((x) => x.ok).length, of: todo.length, results: out, addons: agentAddons() };
+    } },
+  { name: 'addon.install', kind: 'free', summary: '애드온 설치(서명 · sha256 확인), 기본은 설치 후 켜기',
+    args: [ID, { name: 'run', type: 'bool', doc: 'off면 꺼 둔 채 설치(기본 on)' }],
+    notes: ['켜면 애드온이 처음 이용 안내를 띄움 — 동의는 사람만'],
+    handler: async (a) => { knownId(a.id); return agentAct('install', a.id, { run: a.run !== false }); } },
+  { name: 'addon.enable', kind: 'free', summary: '애드온 켜기', args: [ID], handler: async (a) => { knownId(a.id); return agentAct('on', a.id); } },
+  { name: 'addon.disable', kind: 'free', summary: '애드온 끄기', args: [ID], handler: async (a) => { knownId(a.id); return agentAct('off', a.id); } },
+  { name: 'addon.remove', kind: 'free', requiresConfirm: true, summary: '애드온 삭제(데이터는 남김, --purge on이면 데이터도)',
+    args: [ID, { name: 'purge', type: 'bool', doc: 'on이면 그 애드온의 설정 · 기록도 지움' }],
+    preview: async (a) => `${a.id} 애드온 파일 삭제${a.purge ? ' + 데이터(설정 · 기록)도 삭제 — 되돌릴 수 없음' : ' (데이터는 남김)'}`,
+    handler: async (a) => { knownId(a.id); return agentAct('remove', a.id, { purge: !!a.purge }); } },
+  { name: 'addon.purge', kind: 'free', requiresConfirm: true, summary: '삭제한 애드온의 남은 데이터 지우기', args: [ID],
+    preview: async (a) => `${a.id}의 남은 데이터(${leftoverOf(a.id) === null ? '없음' : sizeText(leftoverOf(a.id))}) 삭제 — 되돌릴 수 없음`,
+    handler: async (a) => { knownId(a.id); return agentAct('purge', a.id); } },
+];
+function startAgent() {
+  if (agentCh) return;
+  agentCh = agentLib.create({
+    app: 'mobingi-addon', name: NAME, version: app.getVersion(), dev: DEV || DEV_MODE, program: DEV_MODE ? 'mobingi-addon-dev' : 'mobingi-addon', dir: AGENT_DIR,
+    log: (level, src, msg, detail) => logLine(level, src, msg, detail), applog: appLog(),
+    consent: () => (cfg.notice || 0) >= noticeNow, updates: uui,
+    show: () => { saveW({ show: 'always' }); updateVisibility(); }, hide: () => { saveW({ show: 'hidden' }); updateVisibility(); },
+    broker: {
+      addons: () => agentAddons().map((a) => ({ id: a.id, name: a.name, installed: a.installed, enabled: a.enabled, update: a.update })),
+      running: (id) => services.runtime.state(id).running,
+      canRegister: (id) => !!services.installer.installed()[id],
+    },
+    commands: hostCommands(),
+  });
+  agentCh.start();
 }
 
 function metrics() {
@@ -918,6 +1008,7 @@ if (!app.requestSingleInstanceLock()) {
     // 이용 안내 (user 2026-12-01: 1판): first run, or this version's notice newer than the agreed one - asked before
     // anything starts; with the old version kept aside (an update), going back is offered instead of quitting
     const noticeV = consent.noticeVersion(__dirname);
+    noticeNow = noticeV;
     if ((cfg.notice || 0) < noticeV) {
       const guard = app.isPackaged && !DEV && uui.hasPrevious();
       const onShown = () => { if (!DEV) updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), app.getVersion()); };
@@ -927,6 +1018,7 @@ if (!app.requestSingleInstanceLock()) {
       saveCfg({ notice: noticeV, noticeAt: new Date().toISOString() });
     }
     autostart.sync();                 // the login item as the setting says (a source copy: nothing - 'source')
+    startAgent();                     // before the add-ons come on: each registers its commands as it starts
     startWidget();
     await refreshList();
     // what was on when the host last ran comes back on - unless its standalone app runs now (said on its row)
@@ -956,4 +1048,4 @@ module.exports = { list, act, metrics, services, DATA, raise, logRecent: () => a
   // (tests: the ☰'s position setting, and a message to its page as main would send it)
   setWidget: (p) => { saveW(p); place(); }, toWidget: (o) => toWidget(o), widget: () => widget, settingsWin: () => settings,
   // (tests with a made-up game window only: its report - found, minimized, rect)
-  fakeGame: (g) => { if (FAKE_GAME) { game = { ...game, ...g }; place(); } }, confirmUi, logUi: () => logUi, uui: () => uui };
+  fakeGame: (g) => { if (FAKE_GAME) { game = { ...game, ...g }; place(); } }, confirmUi, logUi: () => logUi, uui: () => uui, agent: () => agentCh };
