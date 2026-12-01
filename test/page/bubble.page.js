@@ -24,7 +24,7 @@ process.env.MOBINGI_ADDON_DELAY = '50';
 process.env.MOBINGI_ADDON_FAKE_GAME = '100,100,1280,720';
 process.env.MOBINGI_ADDON_APPDATA = path.join(DATA, 'appdata-electron');
 process.env.MOBINGI_ADDON_LOGIN_FILE = path.join(DATA, 'login.json');
-fs.writeFileSync(path.join(DATA, 'host.json'), JSON.stringify({ notice: 2, noticeAt: '2026-11-30T00:00:00.000Z' }));
+fs.writeFileSync(path.join(DATA, 'host.json'), JSON.stringify({ notice: 3, noticeAt: '2026-11-30T00:00:00.000Z' }));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const host = require('../../src/main.js');

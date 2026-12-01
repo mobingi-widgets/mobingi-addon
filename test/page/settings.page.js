@@ -20,7 +20,7 @@ const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'mobingi-addon-data-'));
 process.env.MOBINGI_ADDON_DATA = DATA;
 process.env.MOBINGI_ADDON_IMPL = 'stub';           // the stand-ins (the real feed: unit/feed.test.js, page/runtime.page.js)
 // the 이용 안내 agreed already (its own suite: page/notice.page.js)
-fs.writeFileSync(path.join(DATA, 'host.json'), JSON.stringify({ notice: 2, noticeAt: '2026-11-30T00:00:00.000Z' }));
+fs.writeFileSync(path.join(DATA, 'host.json'), JSON.stringify({ notice: 3, noticeAt: '2026-11-30T00:00:00.000Z' }));
 process.env.MOBINGI_ADDON_DELAY = '250';
 // a made-up game window (no tracker, no tray) and an appData of the test's own (the docking registry included)
 process.env.MOBINGI_ADDON_FAKE_GAME = '100,100,1280,720';
@@ -193,8 +193,9 @@ app.whenReady().then(async () => {
     if (c) await c.webContents.executeJavaScript("document.getElementById('yes').click()");
     for (let i = 0; i < 30 && (await rows()).find((x) => x.id === 'mangho-scanner').sec !== 'available'; i += 1) await wait(60);
     t.check('삭제 -> back under 사용 가능 with 설치', (await rows()).find((x) => x.id === 'mangho-scanner').state === 'available');
+    // (agent: the agent window's endpoint file in a test run - MOBINGI_ADDON_DATA set; installed: %APPDATA%\mobingi-agent)
     t.check('the stand-ins touched nothing but the host\'s settings (installed.json, host.json, its own folders)',
-      fs.readdirSync(DATA).every((f) => ['installed.json', 'host.json', 'host', 'appdata', 'appdata-electron'].includes(f)), JSON.stringify(fs.readdirSync(DATA)));
+      fs.readdirSync(DATA).every((f) => ['installed.json', 'host.json', 'host', 'appdata', 'appdata-electron', 'agent'].includes(f)), JSON.stringify(fs.readdirSync(DATA)));
     t.check('...no private-channel switch anywhere in the settings', !(await js("!!document.getElementById('private') || document.body.textContent.includes('비공개')")));
 
     // 최근 작업 is gone from this window (user 2026-12-01): what was done is in the app log (☰ → 앱 로그 보기)

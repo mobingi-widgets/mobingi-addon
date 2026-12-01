@@ -39,7 +39,7 @@ app.on('window-all-closed', () => {});
   rel.publish('bad-icon', '1.0.0', { icon: `data:image/png;base64,${Buffer.from('not a png').toString('base64')}`, electron: process.versions.electron });
   const DATA = path.join(tmp, 'data');
   fs.mkdirSync(DATA, { recursive: true });
-  fs.writeFileSync(path.join(DATA, 'host.json'), JSON.stringify({ notice: 2 }));     // (the 이용 안내: page/notice.page.js)
+  fs.writeFileSync(path.join(DATA, 'host.json'), JSON.stringify({ notice: 3 }));     // (the 이용 안내: page/notice.page.js)
   Object.assign(process.env, {
     MOBINGI_ADDON_DATA: DATA, MOBINGI_ADDON_IMPL: 'feed', MOBINGI_ADDON_FEED_BASE: server.base, MOBINGI_ADDON_PUBKEY: key.publicKey,
     MOBINGI_ADDON_FAKE_GAME: '100,100,1280,720', MOBINGI_ADDON_APPDATA: path.join(tmp, 'appdata-electron'), MOBINGI_ADDON_DELAY: '0',
