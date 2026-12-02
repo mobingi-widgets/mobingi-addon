@@ -51,7 +51,11 @@ const DEV = fs.existsSync(path.join(ROOT, '.git'));
 // the add-ons' APPDATA: theirs, not the installed overlays' (settings, the docking registry, locks)
 const ADDON_APPDATA = path.join(DATA, 'appdata');
 fs.mkdirSync(ADDON_APPDATA, { recursive: true });
-const REAL_APPDATA = process.env.APPDATA;       // (the standalone apps' settings folders are under the real one)
+// (the standalone apps' settings folders and the agent endpoints are under the real one) - not the add-ons' folder a host
+// restarted by its own updater inherits (services/appdata.js)
+const REAL_APPDATA = require('./services/appdata').realAppData({
+  env: process.env.APPDATA, addonAppData: ADDON_APPDATA, dataDir: DATA, known: app.getPath('appData'),
+});
 process.env.APPDATA = ADDON_APPDATA;
 
 // an add-on's own updater stays quiet: for the add-ons the release hosts answer "nothing there" (the host updates them
@@ -1054,4 +1058,4 @@ module.exports = { list, act, metrics, services, DATA, raise, logRecent: () => a
   // (tests with a made-up game window only: its report - found, minimized, rect)
   fakeGame: (g) => { if (FAKE_GAME) { game = { ...game, ...g }; place(); } }, confirmUi, logUi: () => logUi, uui: () => uui, agent: () => agentCh,
   // (tests with a made-up game: nogame.js's tick - the real run ticks it every second - and what is hidden now)
-  noGameTick: () => { if (FAKE_GAME && noGame) noGame.tick(game.found); }, hidden: () => hiddenNow() };
+  noGameTick: () => { if (FAKE_GAME && noGame) noGame.tick(game.found); }, hidden: () => hiddenNow(), realAppData: () => REAL_APPDATA, agentDir: () => AGENT_DIR };
