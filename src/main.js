@@ -484,7 +484,7 @@ const { Tray, nativeImage } = require('electron');
 
 const REF_GAME_HEIGHT = 1080;
 const FAKE_GAME = process.env.MOBINGI_ADDON_FAKE_GAME || '';   // tests: "x,y,w,h" - no tracker, no tray
-const WDEFAULTS = { width: 132, align: 'right', dx: dockLib.GAP, fy: 0.12, valign: 'top', fyb: 0.9, scale: 100, noGame: 'hide', show: 'always', opacity: 1 };
+const WDEFAULTS = { width: 132, align: 'right', dx: dockLib.GAP, fy: 0.12, valign: 'top', fyb: 0.9, scale: 100, show: 'always', opacity: 1 };
 // 배율 % (user 2026-12-01: "모니터 해상도에 따라 … 확대하거나 축소해서 쓰시는 유저") - the scanner's 배율 (same range,
 // steps, ☰ menu stepper): times the zoom that follows the game window's size for the ☰ and its menu; the host's other
 // windows (확장 프로그램, the cards: confirm, update, notice, app log) take it alone. Docked, the ☰ keeps its edge (dock.js:
@@ -747,8 +747,12 @@ function openWidget() {
     onState: (s) => toWidget({ type: 'movemode', ...s }),
     onDrop, keys: dragKeys, onCancel: afterCancel, refocus,     // (a release over the game; Esc - user 2026-12-01)
   });
+  // no game -> hidden, always (user 2026-12-03: no setting for the host - nogame.js's 'hide', its rule as it is: only at
+  // the moments the game window goes or comes; a start by hand with no game still shows it once). Started at login
+  // (autostart.js's flag): hidden from the first moment. The tray (click: 확장 프로그램, right-click: the ☰ menu) and
+  // a second start (확장 프로그램) reach it while hidden; the agent window stays open whatever is shown.
   noGame = nogameLib.create({
-    setting: () => W().noGame, quiet: false, setMode,
+    setting: () => 'hide', quiet: !FAKE_GAME && autostartLib.quiet(process.argv), setMode,
     onHide: () => { updateVisibility(); updateTray(); }, onShow: () => { updateVisibility(); updateTray(); },
   });
 }
@@ -1048,4 +1052,6 @@ module.exports = { list, act, metrics, services, DATA, raise, logRecent: () => a
   // (tests: the ☰'s position setting, and a message to its page as main would send it)
   setWidget: (p) => { saveW(p); place(); }, toWidget: (o) => toWidget(o), widget: () => widget, settingsWin: () => settings,
   // (tests with a made-up game window only: its report - found, minimized, rect)
-  fakeGame: (g) => { if (FAKE_GAME) { game = { ...game, ...g }; place(); } }, confirmUi, logUi: () => logUi, uui: () => uui, agent: () => agentCh };
+  fakeGame: (g) => { if (FAKE_GAME) { game = { ...game, ...g }; place(); } }, confirmUi, logUi: () => logUi, uui: () => uui, agent: () => agentCh,
+  // (tests with a made-up game: nogame.js's tick - the real run ticks it every second - and what is hidden now)
+  noGameTick: () => { if (FAKE_GAME && noGame) noGame.tick(game.found); }, hidden: () => hiddenNow() };
