@@ -215,6 +215,7 @@ function list() {
     host: HOST_VERSION, impl: services.impl, error: c.error || null, updated: c.updated, refreshing,
     autostart: autostart.button(), autostartFail,
     update: uui ? uui.menuItems()[0] : null,
+    queue: updQueue.items().map((x) => ({ id: x.id, state: x.state, position: x.position })),      // 업데이트 대기열
     apps: c.apps.filter((a) => catalog.shown(a, inst, cfg.early === true)).map((a) => {
       const i = inst[a.id] || null;
       const st = services.runtime.state(a.id);
@@ -240,22 +241,166 @@ const tell = () => {
   toWidget(widgetState());
 };
 
+// tell() at most every 200 ms while one step reports progress (a download's percent came hundreds of times a second -
+// each one redrew the whole settings window, and a click on another add-on's ⚙ could fall between two redraws: user
+// 2026-12-05 "A 업데이트 중에 B 업데이트를 누를 수 없었음"); a new step is told at once
+let tellTimer = null;
+let lastTell = 0;
+function tellSoon() {
+  const wait = 200 - (Date.now() - lastTell);
+  if (wait <= 0) { lastTell = Date.now(); tell(); return; }
+  if (!tellTimer) tellTimer = setTimeout(() => { tellTimer = null; lastTell = Date.now(); tell(); }, wait);
+}
+const stepTeller = () => {
+  let last = null;
+  return (s) => { if (s && s.step === last) tellSoon(); else { last = s && s.step; lastTell = Date.now(); tell(); } };
+};
+
+const CMD_WORDS = { install: '설치', update: '업데이트', remove: '삭제', on: '켜기', off: '끄기', purge: '데이터 지우기' };
+// a job's end: the app log, its row's result. A cancelled one (a confirm card closed, taken out of the update queue)
+// leaves the row's last result as it was; the queue's says so in the log.
+function finish(id, cmd, r) {
+  const at = new Date().toISOString();
+  if (r.cancelled) {
+    if (cmd === 'update') logLine('info', id, '업데이트 취소', r.why || '');
+    tell();
+    return;
+  }
+  const done = { cmd, ok: !!r.ok, why: r.why || null, note: r.note || null, at };
+  logLine(r.ok ? 'info' : 'warn', id, `${CMD_WORDS[cmd] || cmd} ${r.ok ? '끝' : '안 됨'}`, r.ok ? (r.note || '') : (r.why || ''));
+  // then: what came after it and failed (설치 후 켜기 not switched on) - its row says that one, as if pressed on its own
+  if (r.then) logLine('warn', id, '켜기 안 됨', r.then.why || '');
+  results.set(id, r.then ? { ...r.then, note: null, at } : done);
+  tell();
+}
+
 // one job per add-on at a time; its steps go to the settings window as they come, then its result
 async function job(id, cmd, fn) {
-  if (jobs.has(id)) return { ok: false, why: '이 애드온은 다른 작업 중' };
+  if (jobs.has(id)) return { ok: false, why: jobs.get(id).queued ? '업데이트 대기 중 — 대기열에서 뺀 뒤에' : '이 애드온은 다른 작업 중' };
   jobs.set(id, { cmd, step: null, n: 0, of: 0, text: '시작' });
   tell();
-  const onStep = (s) => { jobs.set(id, { cmd, ...s }); tell(); };
+  const told = stepTeller();
+  const onStep = (s) => { jobs.set(id, { cmd, ...s }); told(s); };
   let r;
   try { r = await fn(onStep); } catch (e) { r = { ok: false, why: e.message }; }
   jobs.delete(id);
-  const done = { cmd, ok: !!r.ok, why: r.why || null, note: r.note || null, at: new Date().toISOString() };
-  if (!r.cancelled) logLine(r.ok ? 'info' : 'warn', id, `${{ install: '설치', update: '업데이트', remove: '삭제', on: '켜기', off: '끄기', purge: '데이터 지우기' }[cmd] || cmd} ${r.ok ? '끝' : '안 됨'}`, r.ok ? (r.note || '') : (r.why || ''));
-  // then: what came after it and failed (설치 후 켜기 not switched on) - its row says that one, as if pressed on its own
-  if (r.then) logLine('warn', id, '켜기 안 됨', r.then.why || '');
-  results.set(id, r.then ? { ...r.then, note: null, at: done.at } : done);
-  tell();
+  finish(id, cmd, r);
   return r;
+}
+
+// 업데이트 대기열 (user 2026-12-05, services/updatequeue.js): every add-on update - ⚙ → 업데이트, 모두 업데이트, the
+// agent's addon.update - goes into one queue, done one at a time in 5 steps: 받기 · 확인 · 풀기 with the add-on still
+// running (anything failing there changes nothing - it stays on: B1), then 바꿔 끼우기 (off, the new version registered)
+// and 시작 차례 기다림 (on again through the start queue: B3). An add-on waiting shows "대기 n" on its row; its ⚙ has
+// 업데이트 대기열에서 빼기. The host's own update waits until the queue is empty (updater.handOver, below).
+const UPD_OF = 5;
+const UPD_STEPS = ['download', 'verify', 'unpack', 'swap', 'start'];
+const updSteps = [];
+let queueJobs = new Set();          // ids whose jobs entry the queue keeps
+const updQueue = require('./services/updatequeue').create({
+  run: (id, o) => performUpdate(id, o),
+  onChange: () => {
+    const now = new Set();
+    for (const it of updQueue.items()) {
+      now.add(it.id);
+      if (it.state === 'running') jobs.set(it.id, { cmd: 'update', ...(it.step || { step: 'download', n: 1, of: UPD_OF, text: '받는 중' }) });
+      else jobs.set(it.id, { cmd: 'update', step: 'queued', n: 0, of: UPD_OF, text: `대기 ${it.position}번째`, queued: it.position });
+    }
+    for (const id of queueJobs) if (!now.has(id) && jobs.get(id) && jobs.get(id).cmd === 'update') jobs.delete(id);
+    queueJobs = now;
+    tellSoon();
+  },
+  log: (level, id, msg) => logLine(level, id, msg),
+});
+
+// the new version's 이용 안내 newer than the one agreed in that add-on's settings: a person has to agree before it runs
+function noticeNeedsUser(id) {
+  try {
+    const html = fs.readFileSync(path.join(services.installer.dirOf(id), 'src', 'notice.html'), 'utf8');
+    const v = Number((html.match(/<meta\s+name="notice-version"\s+content="(\d+)"/) || [0, 0])[1]);
+    let agreed = 0;
+    try { agreed = Number(JSON.parse(fs.readFileSync(path.join(dataOf(id), 'overlay.json'), 'utf8')).notice) || 0; } catch { /* none yet */ }
+    return v > agreed;
+  } catch { return false; }
+}
+
+async function performUpdate(id, { onStep, cancelled }) {
+  const entry = entries().apps.find((a) => a.id === id);
+  if (!entry) return { ok: false, why: '목록에 없는 애드온' };
+  if (!entry.ok) return { ok: false, why: entry.why };
+  const { installer, runtime } = services;
+  if (!installer.installed()[id]) return { ok: false, why: '설치되어 있지 않음' };
+  const step = (n, text) => {
+    onStep({ step: UPD_STEPS[n - 1], n, of: UPD_OF, text });
+    const line = `${id} ${n}/${UPD_OF} ${text}`;                                          // (a short history - tests)
+    if (!/%/.test(text) && updSteps[updSteps.length - 1] !== line) updSteps.push(line);
+    if (updSteps.length > 100) updSteps.shift();
+  };
+  const was = runtime.state(id).running;
+  let r;
+  if (!installer.prepare) {
+    // (an installer without the two steps - the stub, a local copy, 개발 모드's link: off around the whole install)
+    step(4, '바꿔 끼우는 중');
+    if (was) await runtime.stop(id);
+    r = await installer.install(entry, {});
+  } else {
+    step(1, '받는 중');
+    const p = await installer.prepare(entry, {
+      cancelled,
+      onStep: (s) => {
+        if (s.step === 'download') {
+          const m = /(\d+)%/.exec(s.text || '');
+          step(1, m ? `받는 중 ${m[1]}%` : '받는 중');
+        } else if (s.step === 'verify') step(2, '크기 · sha256 · 서명 확인');
+        else if (s.step === 'unpack') step(3, '푸는 중');
+      },
+    });
+    if (!p.ok) return p;                               // nothing changed: the add-on runs on as it was (B1)
+    if (cancelled()) {
+      try { fs.rmSync(p.staged.tmp, { recursive: true, force: true }); } catch { /* next time */ }
+      return { ok: false, cancelled: true, why: '대기열에서 뺌' };
+    }
+    step(4, '바꿔 끼우는 중');
+    if (was) await runtime.stop(id);
+    r = installer.commit(p.staged, {});
+  }
+  if (was) {
+    // on again - the new version, or (the swap failed) the one before (B1)
+    step(5, '시작 차례 기다림');
+    const s = await runtime.start(entry, {});
+    if (r.ok && s && s.ok === false) r = { ...r, ok: false, why: `새 판을 켜지 못함 — ${s.why || ''}` };
+  }
+  if (r.ok && noticeNeedsUser(id)) r = { ...r, needsUser: true, note: '새 이용 안내 — 사람이 동의해야 켜짐' };
+  return r;
+}
+
+// -> { added, position, done } - into the queue (by: who asked - 화면, 모두 업데이트, an agent's name)
+function queueUpdate(id, by) {
+  const q = updQueue.add(id, by);
+  if (q.added) q.done.then((r) => finish(id, 'update', r));
+  return q;
+}
+// The host's own update waits for the add-ons' (user 2026-12-05 B4): its download and checks run as they do, then
+// right before handing over to the swap script (which ends this app within 30 s of starting) it waits until the update
+// queue is empty - "애드온 업데이트 뒤 다시 시작". Wrapped here, in the host only: update-ui.js and updater.js are the
+// overlays' byte-identical shared copies (update-ui calls updater.handOver on this same module object).
+{
+  const realHandOver = updater.handOver;
+  updater.handOver = async (...args) => {
+    if (updQueue.busy()) {
+      logLine('info', '업데이트', '애드온 업데이트 뒤 다시 시작');
+      toWidget({ type: 'update-toast', level: 'info', sec: 8, text: '애드온 업데이트 뒤 다시 시작' });
+      await updQueue.idle();
+    }
+    return realHandOver(...args);
+  };
+}
+// 모두 업데이트 (B2: the list read again first) -> the ids queued
+async function updateAll(by) {
+  await refreshList();
+  const ids = list().apps.filter((a) => a.installed && a.update && a.ok && updQueue.position(a.id) === null).map((a) => a.id);
+  for (const id of ids) queueUpdate(id, by);
+  return ids;
 }
 
 // an add-on's own data (its settings, records): <data>/addon-data/<id> - kept when it is removed unless asked
@@ -316,8 +461,21 @@ async function act(cmd, id, opts = {}) {
   const entry = entries().apps.find((a) => a.id === id);
   if (!entry) return { ok: false, why: '목록에 없는 애드온' };
   const { installer, runtime } = services;
-  if (cmd === 'install' || cmd === 'update') {
+  // 업데이트: into the queue - the answer when it is done (opts.wait false: at once, its place in the queue)
+  if (cmd === 'update') {
     if (!entry.ok) return { ok: false, why: entry.why };
+    if (jobs.has(id) && updQueue.position(id) === null) return { ok: false, why: '이 애드온은 다른 작업 중' };
+    const q = queueUpdate(id, opts.by || null);
+    if (opts.wait === false) return { ok: true, queued: true, position: q.position, added: q.added };
+    return q.done;
+  }
+  if (cmd === 'dequeue') {
+    const r = updQueue.remove(id);
+    return r ? { ok: true, [r]: true } : { ok: false, why: '업데이트 대기열에 없음' };
+  }
+  if (cmd === 'install') {
+    if (!entry.ok) return { ok: false, why: entry.why };
+    if (jobs.has(id) && jobs.get(id).queued) return { ok: false, why: '업데이트 대기 중 — 대기열에서 뺀 뒤에' };
     return job(id, cmd, async (onStep) => {
       const was = runtime.state(id).running;
       if (was) await runtime.stop(id);
@@ -425,17 +583,46 @@ const hostCommands = () => [
       if (a.id && a.id !== 'all') { knownId(a.id); return all.filter((x) => x.id === a.id); }
       return all;
     } },
-  { name: 'addon.update', kind: 'free', summary: '설치한 애드온을 새 판으로(켜져 있던 것은 다시 켜짐)', args: [{ name: 'id', required: true, doc: '애드온 id 또는 all(새 판이 있는 것 전부)' }],
-    notes: ['새 판의 이용 안내가 바뀌었으면 애드온이 켜질 때 화면에 동의 창이 뜸 — 사람이 동의해야 그 애드온의 창구가 열림'],
-    handler: async (a) => {
-      if (a.id !== 'all') { knownId(a.id); return agentAct('update', a.id); }
-      const todo = agentAddons().filter((x) => x.update);
-      const out = [];
-      for (const x of todo) {
-        const r = await act('update', x.id, { agent: true });
-        out.push({ id: x.id, ok: !!(r && r.ok), ...(r && !r.ok ? { why: r.why } : {}) });
+  { name: 'addon.update', kind: 'free', summary: '애드온 업데이트를 대기열에 넣기(차례로 받음 — 받는 동안 켜진 채, 바꿔 끼우는 몇 초만 꺼짐)',
+    args: [{ name: 'id', required: true, doc: '애드온 id 또는 all(목록을 다시 읽고 새 판이 있는 것 전부)' },
+      { name: 'wait', type: 'bool', doc: 'off면 넣기만 하고 자리 번호(기본 on: 끝날 때까지 기다려 결과)' }],
+    notes: ['새 판의 이용 안내가 바뀌었으면 결과에 needs_user — 애드온이 켜질 때 화면의 동의 창에 사람이 동의해야 그 애드온의 창구가 열림',
+      '이미 대기열에 있으면 그 자리 그대로(두 번 넣지 않음)', '호스트 자신의 업데이트는 대기열이 빈 뒤 다시 시작'],
+    handler: async (a, ctx) => {
+      const by = (ctx && ctx.by) || '에이전트';
+      const wait = a.wait !== false;
+      const needs = (r) => (r && r.needsUser ? { needs_user: true } : {});
+      if (a.id !== 'all') {
+        knownId(a.id);
+        if (!wait) {
+          const r = await act('update', a.id, { by, wait: false, agent: true });
+          if (!r.ok) throw agentLib.fail('not_now', r.why || '안 됨');
+          return { queued: true, position: r.position, already: !r.added, queue: updQueue.items() };
+        }
+        const r = await act('update', a.id, { by, agent: true });
+        if (!r || !r.ok) throw agentLib.fail(r && r.cancelled ? 'cancelled' : 'not_now', (r && r.why) || '안 됨');
+        return { ok: true, ...needs(r), ...(r.note ? { note: r.note } : {}), addon: agentAddons().find((x) => x.id === a.id) };
       }
-      return { updated: out.filter((x) => x.ok).length, of: todo.length, results: out, addons: agentAddons() };
+      const ids = await updateAll(by);
+      if (!wait) return { queued: ids, queue: updQueue.items() };
+      // (each is in the queue now: add() of one already there gives its own done - nothing added twice)
+      const dones = ids.map((id) => updQueue.add(id, by).done);
+      const out = [];
+      for (const [k, id] of ids.entries()) {
+        const r = await dones[k];
+        out.push({ id, ok: !!(r && r.ok), ...needs(r), ...(r && !r.ok ? { why: r.why || null, ...(r.cancelled ? { cancelled: true } : {}) } : {}) });
+      }
+      return { updated: out.filter((x) => x.ok).length, of: ids.length, results: out, addons: agentAddons() };
+    } },
+  { name: 'addon.queue', kind: 'read', summary: '업데이트 대기열: 지금 받는 것(단계 · %) · 기다리는 것 · 최근 결과',
+    returns: 'items[{ id, state running|waiting, position, by, step }] · recent[{ id, ok, why, cancelled, at }]',
+    handler: async () => ({ items: updQueue.items(), recent: updQueue.recent() }) },
+  { name: 'addon.dequeue', kind: 'free', summary: '업데이트 대기열에서 빼기(받는 중이면 멈춤, 바꿔 끼우는 중이면 끝까지)', args: [ID],
+    handler: async (a) => {
+      knownId(a.id);
+      const r = updQueue.remove(a.id);
+      if (!r) throw agentLib.fail('not_now', '업데이트 대기열에 없음');
+      return { [r]: true, queue: updQueue.items() };
     } },
   { name: 'addon.install', kind: 'free', summary: '애드온 설치(서명 · sha256 확인), 기본은 설치 후 켜기',
     args: [ID, { name: 'run', type: 'bool', doc: 'off면 꺼 둔 채 설치(기본 on)' }],
@@ -948,7 +1135,10 @@ function gearItems(id) {
   const items = [{ type: 'title', label: a.name, value: `v${a.installed}`, dot: a.running ? 'ok' : 'idle' }];
   items.push({ type: 'segment', id: 'onoff', label: '켜기', disabled: busy,
     options: [['off', '끔'], ['on', '켬']].map(([o, label]) => ({ id: o, label, on: !!a.running === (o === 'on') })) });
-  if (a.update) items.push({ type: 'item', id: 'update', label: `업데이트 → v${a.version}`, disabled: busy || !a.ok, tip: a.ok ? '' : a.why });
+  // in the update queue: waiting -> 업데이트 대기열에서 빼기; running -> the same (it stops if still downloading)
+  const inQueue = updQueue.position(id);
+  if (inQueue !== null) items.push({ type: 'item', id: 'dequeue', label: '업데이트 대기열에서 빼기', disabled: !!(a.job && a.job.step && ['swap', 'start'].includes(a.job.step)) });
+  else if (a.update) items.push({ type: 'item', id: 'update', label: `업데이트 → v${a.version}`, disabled: busy || !a.ok, tip: a.ok ? '' : a.why });
   if (a.permissions.length) {
     items.push({ type: 'sep' });
     for (const p of a.permissions) items.push({ type: 'info', label: `권한 · ${p.label}`, tip: p.id === 'net' && a.hosts.length ? `접속하는 곳: ${a.hosts.join(', ')}` : '' });
@@ -962,7 +1152,8 @@ function gearItems(id) {
 // -> keep the menu open? (a pick starts the job - its progress shows on the card)
 function gearAct(id, pick, opt) {
   if (pick === 'onoff') act(opt === 'on' ? 'on' : 'off', id);
-  else if (['update', 'remove', 'purge', 'reload'].includes(pick)) act(pick, id);
+  else if (pick === 'update') act('update', id, { by: '화면', wait: false });
+  else if (['dequeue', 'remove', 'purge', 'reload'].includes(pick)) act(pick, id);
   return false;
 }
 // a card's ▾ by 설치 (user 2026-12-01): 설치 후 켜기 ✓ (what the button does) | 꺼 둔 채 설치 - for this press only
@@ -1061,6 +1252,8 @@ ipcMain.handle('host', (e, cmd, arg) => {
   }
   if (cmd === 'gear') return openGear(String(arg && arg.id), arg);
   if (cmd === 'install-menu') return openInstallMenu(String(arg && arg.id), arg);
+  // 모두 업데이트 (the header button): the list read again, every add-on with a new version into the update queue
+  if (cmd === 'update-all') return updateAll('모두 업데이트').then((ids) => ids.length);
   // the card's 설치: { id, run } (the button: run - 설치 후 켜기)
   if (cmd === 'install' && arg && typeof arg === 'object') return act('install', String(arg.id), { run: arg.run === true });
   if (cmd === 'quit') { services.runtime.stopAll(); app.quit(); return true; }
@@ -1119,7 +1312,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
-module.exports = { list, act, metrics, services, DATA, raise, logRecent: () => appLog().recent(), layers: () => lastStack, widgets: () => lastWidgets, menuItems, menuAct, openSettings, menu: () => ctx,
+module.exports = { updSteps: () => updSteps.slice(), updQueue: () => updQueue, list, act, metrics, services, DATA, raise, logRecent: () => appLog().recent(), layers: () => lastStack, widgets: () => lastWidgets, menuItems, menuAct, openSettings, menu: () => ctx,
   gearItems, gearAct, gearMenu: () => gearMenu, refreshList, installItems, installAct,
   // (tests: the ☰'s position setting, and a message to its page as main would send it)
   setWidget: (p) => { saveW(p); place(); }, toWidget: (o) => toWidget(o), widget: () => widget, settingsWin: () => settings,

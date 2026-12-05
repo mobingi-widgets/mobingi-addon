@@ -42,22 +42,37 @@ function create({ dataDir, net, publicKey }) {
 
   const step = (onStep, n, name, text) => { if (onStep) onStep({ step: name, n, of: 4, text }); };
 
-  async function install(entry, { onStep } = {}) {
+  // 업데이트 대기열 (user 2026-12-05): two steps - prepare (download, verify, unpack into .<v>.new: the add-on keeps
+  // running, nothing installed changes) then commit (register it: the runtime stops and starts the add-on around
+  // this only). cancelled() true while downloading -> stopped, the temp folder gone, { ok: false, cancelled: true }.
+  // install = both, as before.
+  async function install(entry, opts = {}) {
+    const p = await prepare(entry, opts);
+    return p.ok ? commit(p.staged, opts) : p;
+  }
+
+  async function prepare(entry, { onStep, cancelled } = {}) {
     if (!entry || !entry.asset || !entry.version) return { ok: false, why: '목록에 받을 파일이 없음' };
     if (entry.ok === false) return { ok: false, why: entry.why || '설치할 수 없는 항목' };
     const { id, version, asset } = entry;
     const tmp = path.join(addonsDir, id, `.${version}.new`);
-    const fail = (why) => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left for next time */ } return { ok: false, why }; };
+    const fail = (why, extra = {}) => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left for next time */ } return { ok: false, why, ...extra }; };
+    const stopped = () => !!(cancelled && cancelled());
     let zip;
     try {
       step(onStep, 1, 'download', `${asset.name} 받는 중`);
-      zip = await net.download(asset.url, Math.min(MAX_APP, asset.size + 1024), (got) => step(onStep, 1, 'download', `${asset.name} 받는 중 ${Math.floor((got / asset.size) * 100)}%`));
+      zip = await net.download(asset.url, Math.min(MAX_APP, asset.size + 1024), (got) => {
+        if (stopped()) throw Object.assign(new Error('취소'), { cancelled: true });
+        step(onStep, 1, 'download', `${asset.name} 받는 중 ${Math.floor((got / asset.size) * 100)}%`);
+      });
+      if (stopped()) return fail('대기열에서 뺌', { cancelled: true });
       step(onStep, 2, 'verify', '크기 · sha256 · 서명 확인');
       if (zip.length !== asset.size) return fail('파일 크기가 목록과 다름 — 설치하지 않음');
       if (crypto.createHash('sha256').update(zip).digest('hex') !== asset.sha256) return fail('sha256이 목록과 다름 — 설치하지 않음');
       const sig = await net.download(`${asset.url}.minisig`, 65536);
       minisig.verify(zip, sig.toString('utf8'), asset.name, publicKey);
     } catch (e) {
+      if (stopped()) return fail('대기열에서 뺌', { cancelled: true });
       return fail(e.cut ? `받는 중 끊김 — 설치하지 않음 (${e.message})` : e.tampered ? `서명이 맞지 않음 — 설치하지 않음 (${e.message})` : `받지 못함: ${e.message}`);
     }
     step(onStep, 3, 'unpack', '푸는 중');
@@ -81,6 +96,13 @@ function create({ dataDir, net, publicKey }) {
     } catch (e) {
       return fail(`풀지 못함: ${e.message}`);
     }
+    return { ok: true, staged: { id, version, tmp, sha256: asset.sha256 } };
+  }
+
+  // the prepared folder -> the installed version (synchronous: nothing else runs between reading and writing the list)
+  function commit(staged, { onStep } = {}) {
+    const { id, version, tmp } = staged;
+    if (!fs.existsSync(path.join(tmp, 'package.json'))) return { ok: false, why: '받아 둔 파일이 없음 — 다시 업데이트' };
     step(onStep, 4, 'register', '설치 목록에 기록');
     const r = read();
     const before = r[id] || null;
@@ -88,7 +110,7 @@ function create({ dataDir, net, publicKey }) {
     fs.rmSync(dest, { recursive: true, force: true });
     fs.renameSync(tmp, dest);
     const previous = before && before.version !== version ? before.version : (before && before.previous) || null;
-    r[id] = { version, previous, sha256: asset.sha256, at: new Date().toISOString(), enabled: before ? !!before.enabled : false };
+    r[id] = { version, previous, sha256: staged.sha256, at: new Date().toISOString(), enabled: before ? !!before.enabled : false };
     write(r);
     // one version kept aside; the rest go
     for (const n of fs.readdirSync(path.join(addonsDir, id))) {
@@ -127,7 +149,7 @@ function create({ dataDir, net, publicKey }) {
     return true;
   }
 
-  return { installed, install, remove, setEnabled, rollback, dirOf };
+  return { installed, install, prepare, commit, remove, setEnabled, rollback, dirOf };
 }
 
 module.exports = { create, unsafeName };

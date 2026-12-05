@@ -117,7 +117,13 @@ function card(a) {
     w.title = why;
     l1.append(w);
   }
-  if (a.update) {
+  // 업데이트 대기열 (user 2026-12-05): waiting -> ↑ 대기 n
+  const queued = a.job && a.job.queued;
+  if (queued) {
+    const u = el('span', 'upd queued', `↑ 대기 ${queued}`);
+    u.title = `업데이트 대기 · ${queued}번째`;
+    l1.append(u);
+  } else if (a.update) {
     const u = el('span', 'upd', `↑ ${a.version}`);
     u.title = `업데이트 v${a.installed} → v${a.version} · ⚙에서`;
     l1.append(u);
@@ -174,7 +180,8 @@ function card(a) {
     g.append(icon('gear'));
     g.dataset.gear = a.id;
     g.title = a.installed ? '켜기 · 끄기 · 업데이트 · 삭제 · 권한' : `데이터 지우기 (${size(a.leftover)})`;
-    g.disabled = busy;
+    // (an add-on in the update queue keeps its ⚙: 업데이트 대기열에서 빼기 is there)
+    g.disabled = busy && a.job.cmd !== 'update';
     g.addEventListener('click', () => {
       const r = g.getBoundingClientRect();
       window.host.do('gear', { id: a.id, x: r.left, y: r.top, w: r.width, h: r.height });
@@ -183,7 +190,7 @@ function card(a) {
   }
   l3.append(pub, act);
   body.append(l1, l2, l3);
-  if (a.job) {
+  if (a.job && !queued) {
     const bar = el('div', 'bar');
     const fill = el('i');
     fill.style.width = `${a.job.of ? Math.round((100 * a.job.n) / a.job.of) : 5}%`;
@@ -193,6 +200,7 @@ function card(a) {
     body.append(bar);
   }
   c.append(body);
+  c.dataset.sig = JSON.stringify(a);
   return c;
 }
 
@@ -246,8 +254,26 @@ async function draw() {
     n.title = '맞는 애드온이 없습니다\n· 검색: 이름 · 설명\n· 종류와 상태에서 하나 이상씩 켜져 있어야 보입니다';
     out.push(n);
   }
-  $('apps').replaceChildren(...out);
+  // 모두 업데이트 (n) (user 2026-12-05): add-ons with a new version not already in the update queue
+  const n = L.apps.filter((a) => a.installed && a.update && a.ok && !(L.queue || []).some((q) => q.id === a.id)).length;
+  $('updall').hidden = !n;
+  $('updall').textContent = `모두 업데이트 (${n})`;
+  place(out);
 }
+
+// the list put in place: only what changed is replaced (user 2026-12-05: a download's progress redrew every card, and a
+// click on another add-on's ⚙ between two redraws was lost - "A 업데이트 중에 B 업데이트를 누를 수 없었음"). Same
+// rows in the same order -> each row whose content changed is swapped alone, the others are the same elements;
+// otherwise the whole list.
+const keyOf = (n) => (n.dataset.id ? `app:${n.dataset.id}` : n.dataset.sec ? `sec:${n.dataset.sec}` : n.className);
+const sigOf = (n) => n.dataset.sig || n.outerHTML;
+function place(out) {
+  const box = $('apps');
+  const now = [...box.children];
+  if (now.length !== out.length || now.some((n, i) => keyOf(n) !== keyOf(out[i]))) { box.replaceChildren(...out); return; }
+  now.forEach((n, i) => { if (sigOf(n) !== sigOf(out[i])) n.replaceWith(out[i]); });
+}
+$('updall').addEventListener('click', () => { $('updall').disabled = true; window.host.do('update-all').finally(() => { $('updall').disabled = false; }); });
 
 window.host.onChange(draw);
 loadFilters().then(() => { drawChips(); draw(); });

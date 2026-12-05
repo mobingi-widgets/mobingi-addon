@@ -43,6 +43,9 @@
 - **설치됨** · **사용 가능** 두 묶음(머리를 누르면 접힘). 애드온마다 이름 · 판 · 한 줄 설명 · 게시자(서명 확인됨 ✓).
 - 사용 가능 → **설치**. 설치됨 → **⚙**: 켜기(끔 · 켬) · 업데이트 → v… · 권한 · 삭제…
 - 새 판이 있으면 판 자리에 노란 **↑ 새 판**. 꺼진 애드온은 흐리게 + **꺼짐**.
+- 업데이트는 대기열 하나로 차례로 — 다른 애드온이 업데이트 중이어도 ⚙ → 업데이트를 누르면 걸어 둡니다(판 자리에 **↑ 대기 n**, ⚙ → 업데이트 대기열에서 빼기). 머리의 **모두 업데이트 (n)**: 목록을 다시 읽고 새 판이 있는 것 전부를 대기열에.
+- 받는 동안에는 애드온이 켜진 채, 바꿔 끼우는 몇 초만 꺼집니다. 받기 · 확인이 안 되면 그전 판 그대로 켜져 있습니다.
+- 이 앱 자신의 업데이트는 애드온 업데이트가 끝난 뒤 다시 시작합니다.
 - 작업 중에는 카드 안 얇은 막대. 안 되면 이름 옆 빨간 ⚠(마우스를 올리면 이유). 한 일과 이유는 ☰ → **앱 로그 보기**에.
 - 머리의 ↻: 목록 다시 읽기(마우스를 올리면 마지막으로 읽은 시각). 목록은 30분마다 저절로도 읽습니다.
 - 목록과 파일은 GitHub 릴리스에서 받고, 서명이 맞을 때만 설치합니다.
@@ -73,7 +76,7 @@ mobingi-agent <앱> <명령> [인자] [--json] [--by <에이전트 이름>] [--y
 - 비밀 값은 `@stdin`으로 주면 표준 입력에서 읽음(명령줄에 안 남음).
 - 공용 명령: `info` · `log` · `show` · `hide` · `update.check` · `update.apply`(`--yes`, 앱이 다시 시작 — 새 판의 이용 안내가 바뀌었으면 사람이).
 - 호스트 창구 하나가 켠 애드온을 모두 받음 — `mobingi-agent <애드온 id> <명령>`이 호스트를 거쳐 그 애드온으로. 애드온의 `update.*`는 호스트가 답함.
-- 호스트 명령: `addons` · `addon.check` · `addon.update <id|all>` · `addon.install <id> [--run off]` · `addon.enable` · `addon.disable` · `addon.remove <id> [--purge on]`(`--yes`) · `addon.purge <id>`(`--yes`) · `boot` · `boot.set --parallel auto|<n>` · `game.cache`(게임 조회 나눠 쓰기 통계).
+- 호스트 명령: `addons` · `addon.check` · `addon.update <id|all> [--wait off]`(대기열에 넣기) · `addon.queue` · `addon.dequeue <id>` · `addon.install <id> [--run off]` · `addon.enable` · `addon.disable` · `addon.remove <id> [--purge on]`(`--yes`) · `addon.purge <id>`(`--yes`) · `boot` · `boot.set --parallel auto|<n>` · `game.cache`(게임 조회 나눠 쓰기 통계).
 - 새로 설치한 애드온의 이용 안내 동의는 사람이 화면에서.
 
 ## 업데이트

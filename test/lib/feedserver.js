@@ -1,7 +1,7 @@
 // feedserver.js - a local stand-in for the GitHub releases the host reads (127.0.0.1 only, a free port): files laid out
 // as source-feed.js asks for them in test mode - <base>/<repo>/latest/download/<file> and
 // <base>/<repo>/download/v<version>/<file>. A path can be told to fail: cut (half the body, then the connection
-// dropped - a download broken off) or 404.
+// dropped - a download broken off) or 404 - or to be slow (16 KB every 20 ms).
 'use strict';
 
 const http = require('http');
@@ -17,6 +17,18 @@ function start() {
     const data = files.get(p);
     if (f === '404' || !data) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'Content-Length': data.length, 'Content-Type': 'application/octet-stream' });
+    // slow: 16 KB every 20 ms (a download that takes a while - its progress comes many times)
+    if (f === 'slow') {
+      let at = 0;
+      const tick = () => {
+        if (res.destroyed) return;
+        res.write(data.subarray(at, at + 16384));
+        at += 16384;
+        if (at >= data.length) res.end(); else setTimeout(tick, 20);
+      };
+      tick();
+      return;
+    }
     if (f === 'cut') {
       res.write(data.subarray(0, Math.floor(data.length / 2)));
       setTimeout(() => res.destroy(), 30);

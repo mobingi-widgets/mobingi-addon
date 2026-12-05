@@ -1,6 +1,6 @@
 {
   "name": "mobingi-addon",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "private": true,
   "description": "모빙기 애드온 — 마비노기 모바일 오버레이 애드온 허브(작은 ☰ 하나 + 설정 창에서 애드온 받기·켜기·끄기)",
   "main": "src/main.js",
