@@ -1145,7 +1145,7 @@ function gearItems(id) {
   }
   const items = [{ type: 'title', label: a.name, value: `v${a.installed}`, dot: a.running ? 'ok' : 'idle' }];
   // in the update queue (user 2026-12-05 - 켜기 and 삭제 were blocked with no reason shown): in 켜기's place a label
-  // that says why - "업데이트 대기 중 · n번째" | "업데이트 받는 중 · 40%" (the steps after it: the card bar's words) -,
+  // that says why - "업데이트 대기 중 · n번째" | "업데이트 받는 중 · 40%" | "업데이트 중" (the steps after it, one word for all - user 2026-12-05) -,
   // right under it 대기열에서 빼기 (not while it swaps: 바꿔 끼우는 중 · 시작 차례), and 삭제… dimmed with the reason
   const inQueue = updQueue.position(id);
   const swapping = !!(a.job && a.job.step && ['swap', 'start'].includes(a.job.step));
@@ -1154,7 +1154,7 @@ function gearItems(id) {
     if (inQueue === 0) {
       const pct = a.job && a.job.step === 'download' && /(\d+)%/.exec(a.job.text || '');
       label = !a.job || a.job.step === 'download' ? `업데이트 받는 중${pct ? ` · ${pct[1]}%` : ''}`
-        : `업데이트 ${a.job.n}/${a.job.of} · ${a.job.text || ''}`;
+        : '업데이트 중';
     }
     items.push({ type: 'info', id: 'queued', label });
     items.push({ type: 'item', id: 'dequeue', label: '대기열에서 빼기', disabled: swapping });

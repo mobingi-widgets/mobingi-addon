@@ -127,7 +127,16 @@ app.on('window-all-closed', () => {});
     t.check('...its card: ✕ by ↑ 대기 1 ("대기열에서 빼기")', await js("(() => { const x = document.querySelector('[data-deq=\"demo-b\"]'); return !!x && x.title === '대기열에서 빼기' && !x.disabled; })()"));
     t.check('...A (running) has no ✕', await js("!document.querySelector('[data-deq=\"demo-a\"]')"));
     t.check('...the header: nothing left to add (button hidden)', await js("document.getElementById('updall').hidden"));
+    // (the steps after 받기 take milliseconds here: the label read at the moment the update starts A again)
+    const later = new Set();
+    const realStart = host.services.runtime.start;
+    host.services.runtime.start = (entry, o) => {
+      if (entry.id === 'demo-a' && host.updQueue().position('demo-a') === 0) later.add(host.gearItems('demo-a')[1].label);
+      return realStart(entry, o);
+    };
     for (let i = 0; i < 160 && (row('demo-a').job || row('demo-b').job); i += 1) await wait(50);
+    host.services.runtime.start = realStart;
+    t.check('...the steps after 받기: ⚙ says just "업데이트 중"', later.size > 0 && [...later].every((l) => l === '업데이트 중'), JSON.stringify([...later]));
     const seen = host.updSteps().filter((x) => x.startsWith('demo-a ')).map((x) => x.slice(7));
     t.check('both done in turn: A then B, both 1.1.0, both on', ver('demo-a') === '1.1.0' && ver('demo-b') === '1.1.0' && on('demo-a') && on('demo-b')
       && row('demo-a').result.ok && row('demo-b').result.ok, JSON.stringify([ver('demo-a'), ver('demo-b'), row('demo-a').result, row('demo-b').result]));
