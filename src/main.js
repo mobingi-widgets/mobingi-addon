@@ -574,6 +574,9 @@ const hostCommands = () => [
   { name: 'game.cache', kind: 'read', summary: '게임 조회 중개: 실제 실행 · 캐시 답 · 합침 · 새로 읽기 수, 명령별 · 애드온별, 아낀 비율',
     returns: 'enabled · since · entries · reads{total,run,cache,merged,fresh} · saved · actions · flushes · last · byCommand · byApp',
     handler: async () => gameBroker.stats() },
+  { name: 'game.window', kind: 'read', summary: '게임 창 추적 하나로 모으기: 돌고 있나 · 받는 쪽(host · 애드온 id) · 시작 · 각자 추적으로 비킨 수',
+    returns: 'running · pid · subscribers · started · subscribed · bypassed · bypassing · routed',
+    handler: async () => gameWin.stats() },
   { name: 'addons', kind: 'read', summary: '애드온 목록: 설치 판 · 최신 판 · 켬/끔 · 실행 중 · 새 판 · 얼리 액세스',
     returns: 'id · name · latest · installed · enabled · running · update · early …', handler: async () => agentAddons() },
   { name: 'addon.check', kind: 'free', summary: '애드온 목록 · 새 판을 GitHub에서 다시 읽기(서명 확인)', args: [{ name: 'id', doc: '이 애드온만 보기(없으면 전부)' }],
@@ -913,6 +916,14 @@ const gameBroker = require('./services/gamebroker').create({
   execFile: !app.isPackaged && process.env.MOBINGI_GAME_FAKE_CLI ? fakeCliExecFile(process.env.MOBINGI_GAME_FAKE_CLI) : undefined,
   log: (level, msg, detail) => logLine(level, '게임 중개', msg, detail),
 });
+// one game-window tracker (services/gamewin-hub.js, user 2026-12-05 경량화 ①): the host's own and every add-on's
+// gamewin.ps1 (when byte for byte the host's) become stand-ins on one PowerShell. MOBINGI_GAMEWIN_HUB=0: each its own.
+const gameWin = require('./services/gamewin-hub').create({
+  spawn, script: path.join(__dirname, 'gamewin.ps1'), owner: process.pid,
+  enabled: process.env.MOBINGI_GAMEWIN_HUB !== '0',
+  log: (level, msg) => logLine(level, '게임 창 추적', msg),
+});
+if (services.runtime.setGameWinHub) services.runtime.setGameWinHub(gameWin);
 if (gameBroker.enabled) {
   if (services.runtime.setGameBroker) services.runtime.setGameBroker(gameBroker);
   gameBroker.start().catch(() => { /* logged; the add-ons' children then call the CLI themselves */ });
@@ -1026,9 +1037,9 @@ ipcMain.on('ui', (e, action, arg) => {
 
 function startTracker() {
   const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const proc = spawn(fs.existsSync(ps) ? ps : 'powershell.exe',
-    ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'gamewin.ps1'), '-Owner', String(process.pid)],
-    { windowsHide: true });
+  const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'gamewin.ps1'), '-Owner', String(process.pid)];
+  // the host is the hub's first subscriber (its add-ons join the same tracker)
+  const proc = gameWin.wants(ps, args) ? gameWin.child('host') : spawn(fs.existsSync(ps) ? ps : 'powershell.exe', args, { windowsHide: true });
   tracker.proc = proc;
   let buf = '';
   let lines = 0;
@@ -1232,6 +1243,7 @@ function startWidget() {
     quitting = true;
     if (applog) applog.close();
     try { if (tracker.proc) tracker.proc.kill(); } catch { /* gone */ }
+    try { gameWin.stop(); } catch { /* gone */ }
   });
 }
 

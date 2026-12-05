@@ -223,6 +223,9 @@ function hookTimers() {
 // it; every other child process an add-on starts gets the broker's door in ITS env (never this process's own - a host
 // restarted by its updater inherits that: restart-env, 2026-12-03)
 let broker = null;
+// one game-window tracker for all (services/gamewin-hub.js, main.js setGameWinHub - user 2026-12-05, 경량화 ①)
+let winHub = null;
+function setGameWinHub(h) { winHub = h; }
 function setGameBroker(b) {
   broker = b;
   if (b) for (const a of addons.values()) b.declare(a.id, a.gameCache === true);
@@ -252,12 +255,17 @@ function scopedChildProcess(a, real) {
     return cp;
   };
   const wrap = (fn, hasArgs) => function (...args) { return keep(fn.apply(real, withBrokerEnv(a, args, hasArgs))); };
+  // its game-window tracker (gamewin.ps1, the same bytes as the host's): a stand-in on the host's one (gamewin-hub.js)
+  const spawn = function (...args) {
+    if (winHub && winHub.wants(args[0], args[1])) return keep(winHub.child(a.id));
+    return keep(real.spawn.apply(real, withBrokerEnv(a, args, true)));
+  };
   const execFile = function (...args) {
     const viaBroker = broker && broker.intercept(a.id, (...r) => real.execFile(...r), args);
     if (viaBroker) return keep(viaBroker);
     return keep(real.execFile(...withBrokerEnv(a, args, true)));
   };
-  return { ...real, spawn: wrap(real.spawn, true), execFile, exec: wrap(real.exec, false), fork: wrap(real.fork, true) };
+  return { ...real, spawn, execFile, exec: wrap(real.exec, false), fork: wrap(real.fork, true) };
 }
 
 function hook() {
@@ -427,4 +435,4 @@ function create({ dirOf, dataOf }) {
 // -> is a running add-on's code on the current stack? (the host's fetch: an add-on's own updater answered "nothing")
 function fromAddon() { return !!caller(); }
 
-module.exports = { create, start, stop, state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin, setGameBroker, whenReady, _addons: addons };
+module.exports = { create, start, stop, state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin, setGameBroker, setGameWinHub, whenReady, _addons: addons };

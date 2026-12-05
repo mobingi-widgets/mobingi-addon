@@ -76,7 +76,7 @@ mobingi-agent <앱> <명령> [인자] [--json] [--by <에이전트 이름>] [--y
 - 비밀 값은 `@stdin`으로 주면 표준 입력에서 읽음(명령줄에 안 남음).
 - 공용 명령: `info` · `log` · `show` · `hide` · `update.check` · `update.apply`(`--yes`, 앱이 다시 시작 — 새 판의 이용 안내가 바뀌었으면 사람이).
 - 호스트 창구 하나가 켠 애드온을 모두 받음 — `mobingi-agent <애드온 id> <명령>`이 호스트를 거쳐 그 애드온으로. 애드온의 `update.*`는 호스트가 답함.
-- 호스트 명령: `addons` · `addon.check` · `addon.update <id|all> [--wait off]`(대기열에 넣기) · `addon.queue` · `addon.dequeue <id>` · `addon.install <id> [--run off]` · `addon.enable` · `addon.disable` · `addon.remove <id> [--purge on]`(`--yes`) · `addon.purge <id>`(`--yes`) · `boot` · `boot.set --parallel auto|<n>` · `game.cache`(게임 조회 나눠 쓰기 통계).
+- 호스트 명령: `addons` · `addon.check` · `addon.update <id|all> [--wait off]`(대기열에 넣기) · `addon.queue` · `addon.dequeue <id>` · `addon.install <id> [--run off]` · `addon.enable` · `addon.disable` · `addon.remove <id> [--purge on]`(`--yes`) · `addon.purge <id>`(`--yes`) · `boot` · `boot.set --parallel auto|<n>` · `game.cache`(게임 조회 나눠 쓰기 통계) · `game.window`(게임 창 추적 하나로 모으기 상태).
 - 새로 설치한 애드온의 이용 안내 동의는 사람이 화면에서.
 
 ## 업데이트
