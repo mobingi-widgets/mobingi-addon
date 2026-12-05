@@ -1144,12 +1144,25 @@ function gearItems(id) {
       { type: 'item', id: 'purge', label: `데이터 지우기 (${sizeText(a.leftover || 0)})`, disabled: busy || a.leftover == null, tip: '삭제한 뒤 남은 이 애드온의 설정 · 기록' }];
   }
   const items = [{ type: 'title', label: a.name, value: `v${a.installed}`, dot: a.running ? 'ok' : 'idle' }];
-  items.push({ type: 'segment', id: 'onoff', label: '켜기', disabled: busy,
-    options: [['off', '끔'], ['on', '켬']].map(([o, label]) => ({ id: o, label, on: !!a.running === (o === 'on') })) });
-  // in the update queue: waiting -> 업데이트 대기열에서 빼기; running -> the same (it stops if still downloading)
+  // in the update queue (user 2026-12-05 - 켜기 and 삭제 were blocked with no reason shown): in 켜기's place a label
+  // that says why - "업데이트 대기 중 · n번째" | "업데이트 받는 중 · 40%" (the steps after it: the card bar's words) -,
+  // right under it 대기열에서 빼기 (not while it swaps: 바꿔 끼우는 중 · 시작 차례), and 삭제… dimmed with the reason
   const inQueue = updQueue.position(id);
-  if (inQueue !== null) items.push({ type: 'item', id: 'dequeue', label: '업데이트 대기열에서 빼기', disabled: !!(a.job && a.job.step && ['swap', 'start'].includes(a.job.step)) });
-  else if (a.update) items.push({ type: 'item', id: 'update', label: `업데이트 → v${a.version}`, disabled: busy || !a.ok, tip: a.ok ? '' : a.why });
+  const swapping = !!(a.job && a.job.step && ['swap', 'start'].includes(a.job.step));
+  if (inQueue !== null) {
+    let label = `업데이트 대기 중 · ${inQueue}번째`;
+    if (inQueue === 0) {
+      const pct = a.job && a.job.step === 'download' && /(\d+)%/.exec(a.job.text || '');
+      label = !a.job || a.job.step === 'download' ? `업데이트 받는 중${pct ? ` · ${pct[1]}%` : ''}`
+        : `업데이트 ${a.job.n}/${a.job.of} · ${a.job.text || ''}`;
+    }
+    items.push({ type: 'info', id: 'queued', label });
+    items.push({ type: 'item', id: 'dequeue', label: '대기열에서 빼기', disabled: swapping });
+  } else {
+    items.push({ type: 'segment', id: 'onoff', label: '켜기', disabled: busy,
+      options: [['off', '끔'], ['on', '켬']].map(([o, label]) => ({ id: o, label, on: !!a.running === (o === 'on') })) });
+  }
+  if (inQueue === null && a.update) items.push({ type: 'item', id: 'update', label: `업데이트 → v${a.version}`, disabled: busy || !a.ok, tip: a.ok ? '' : a.why });
   if (a.permissions.length) {
     items.push({ type: 'sep' });
     for (const p of a.permissions) items.push({ type: 'info', label: `권한 · ${p.label}`, tip: p.id === 'net' && a.hosts.length ? `접속하는 곳: ${a.hosts.join(', ')}` : '' });
@@ -1157,7 +1170,7 @@ function gearItems(id) {
   items.push({ type: 'sep' });
   // 개발 모드, a linked one: its working tree loaded again (off, its modules dropped, on - if it was on)
   if (a.link) items.push({ type: 'item', id: 'reload', label: '다시 불러오기', disabled: busy, tip: '작업 트리의 코드를 다시 읽음 (켜져 있으면 껐다 켬)' });
-  items.push({ type: 'item', id: 'remove', label: a.link ? '연결 끊기…' : '삭제…', disabled: busy });
+  items.push({ type: 'item', id: 'remove', label: a.link ? '연결 끊기…' : '삭제…', disabled: busy, tip: inQueue !== null ? '대기열에서 뺀 뒤에' : '' });
   return items;
 }
 // -> keep the menu open? (a pick starts the job - its progress shows on the card)

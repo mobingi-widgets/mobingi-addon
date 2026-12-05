@@ -118,7 +118,14 @@ app.on('window-all-closed', () => {});
     t.check('B into the queue: 대기 1 (A running)', row('demo-b').job && row('demo-b').job.queued === 1 && row('demo-a').job && !row('demo-a').job.queued, JSON.stringify([row('demo-a').job, row('demo-b').job]));
     const upd = await js("(document.querySelector('[data-id=\"demo-b\"] .upd') || {}).textContent + ' | ' + (document.querySelector('[data-id=\"demo-b\"] .upd') || {}).title");
     t.check('...its card: ↑ 대기 1 · "업데이트 대기 · 1번째"', upd === '↑ 대기 1 | 업데이트 대기 · 1번째', upd);
-    t.check('...its ⚙: 업데이트 대기열에서 빼기', host.gearItems('demo-b').some((x) => x.id === 'dequeue' && x.label === '업데이트 대기열에서 빼기'));
+    const gb = host.gearItems('demo-b');
+    t.check('...its ⚙: "업데이트 대기 중 · 1번째" in 켜기\'s place (a label), 대기열에서 빼기 under it', gb[1].type === 'info' && gb[1].label === '업데이트 대기 중 · 1번째'
+      && gb[2].id === 'dequeue' && gb[2].label === '대기열에서 빼기' && !gb[2].disabled && !gb.some((x) => x.id === 'onoff'), JSON.stringify(gb.slice(0, 3)));
+    t.check('...삭제… dimmed: 대기열에서 뺀 뒤에', gb.some((x) => x.id === 'remove' && x.disabled && x.tip === '대기열에서 뺀 뒤에'));
+    const ga = host.gearItems('demo-a');
+    t.check('...A\'s ⚙ (downloading): "업데이트 받는 중 · n%"', /^업데이트 받는 중( · \d+%)?$/.test(ga[1].label) && ga[1].type === 'info', ga[1].label);
+    t.check('...its card: ✕ by ↑ 대기 1 ("대기열에서 빼기")', await js("(() => { const x = document.querySelector('[data-deq=\"demo-b\"]'); return !!x && x.title === '대기열에서 빼기' && !x.disabled; })()"));
+    t.check('...A (running) has no ✕', await js("!document.querySelector('[data-deq=\"demo-a\"]')"));
     t.check('...the header: nothing left to add (button hidden)', await js("document.getElementById('updall').hidden"));
     for (let i = 0; i < 160 && (row('demo-a').job || row('demo-b').job); i += 1) await wait(50);
     const seen = host.updSteps().filter((x) => x.startsWith('demo-a ')).map((x) => x.slice(7));
@@ -148,9 +155,14 @@ app.on('window-all-closed', () => {});
     const qa = host.act('update', 'demo-a');
     const qb = host.act('update', 'demo-b');
     await wait(300);
-    host.gearAct('demo-b', 'dequeue');
+    // B out by its card's ✕ (input sent to the offscreen window - never the real mouse)
+    const xb = await js("(() => { const r = document.querySelector('[data-deq=\"demo-b\"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+    const px = { x: Math.round(xb.x * z), y: Math.round(xb.y * z) };
+    sw.webContents.sendInputEvent({ type: 'mouseMove', ...px });
+    sw.webContents.sendInputEvent({ type: 'mouseDown', ...px, button: 'left', clickCount: 1 });
+    sw.webContents.sendInputEvent({ type: 'mouseUp', ...px, button: 'left', clickCount: 1 });
     const rb = await qb;
-    t.check('빼기 a waiting one: gone, B still 1.1.0, its row\'s result unchanged', rb.cancelled && ver('demo-b') === '1.1.0' && row('demo-b').result.ok && !row('demo-b').job, JSON.stringify(rb));
+    t.check('빼기 a waiting one (its card\'s ✕): gone, B still 1.1.0, its row\'s result unchanged', rb.cancelled && ver('demo-b') === '1.1.0' && row('demo-b').result.ok && !row('demo-b').job, JSON.stringify(rb));
     host.gearAct('demo-a', 'dequeue');
     const ra = await qa;
     t.check('빼기 the running one (downloading): stopped, A still 1.1.0 and on, no temp folder', ra.cancelled && ver('demo-a') === '1.1.0' && on('demo-a')

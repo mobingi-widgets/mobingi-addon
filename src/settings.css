@@ -70,6 +70,7 @@ h1 { font-size: 15px; margin: 0 4px 0 0; }
 .btn:disabled { opacity: .4; cursor: default; }
 .updall { margin-left: auto; }        /* 모두 업데이트 (n): the header's far end, only while there is something to update */
 .upd.queued { opacity: .75; }
+.ib.deq { width: 16px; height: 16px; flex: none; font-size: 10px; margin-left: 2px; }   /* ✕ by ↑ 대기 n: out of the queue */
 /* 설치 ▾: one button in two parts */
 .split { display: inline-flex; gap: 1px; }
 .split .btn:first-child { border-radius: 5px 0 0 5px; }

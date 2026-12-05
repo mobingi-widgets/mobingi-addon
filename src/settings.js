@@ -122,7 +122,14 @@ function card(a) {
   if (queued) {
     const u = el('span', 'upd queued', `↑ 대기 ${queued}`);
     u.title = `업데이트 대기 · ${queued}번째`;
-    l1.append(u);
+    // ✕ (user 2026-12-05): out of the queue without opening ⚙ (dim while it swaps - a waiting one never does)
+    const x = el('button', 'ib deq', '✕');
+    x.type = 'button';
+    x.dataset.deq = a.id;
+    x.title = '대기열에서 빼기';
+    x.disabled = ['swap', 'start'].includes(a.job.step);
+    x.addEventListener('click', () => window.host.do('dequeue', a.id));
+    l1.append(u, x);
   } else if (a.update) {
     const u = el('span', 'upd', `↑ ${a.version}`);
     u.title = `업데이트 v${a.installed} → v${a.version} · ⚙에서`;
