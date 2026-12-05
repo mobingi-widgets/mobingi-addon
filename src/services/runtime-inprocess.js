@@ -428,7 +428,7 @@ function create({ dirOf, dataOf }) {
       return r;
     },
     async stop(id) { const ok = stop(id); return { ok, left: ok ? state(id).left : null }; },
-    state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin, setGameBroker, whenReady,
+    state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin, setGameBroker, setGameWinHub, whenReady,
   };
 }
 
