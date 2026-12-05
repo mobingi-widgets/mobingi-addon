@@ -942,20 +942,20 @@ function setMode(on) {
   if (on === appMode || !widget || widget.isDestroyed()) return;
   appMode = on;
   widget.setAlwaysOnTop(!on, 'screen-saver');
-  widget.setIgnoreMouseEvents(!on, { forward: true });
+  widget.setIgnoreMouseEvents(!on);
   interactive = on;
   place();
 }
 // Esc during a drag (dock.js put it back where it was): as after a drop, nothing saved
 function afterCancel() {
-  if (!appMode && widget && !widget.isDestroyed()) { widget.setIgnoreMouseEvents(true, { forward: true }); interactive = false; }
+  if (!appMode && widget && !widget.isDestroyed()) { widget.setIgnoreMouseEvents(true); interactive = false; }
   place();
 }
 function onDrop(r) {
   if (r.appPos) saveW({ appPos: r.appPos });
   else saveW({ dock: r.dock, m: r.m, cx: r.cx, align: r.align, dx: r.dx, fy: r.fy, valign: r.valign, fyb: r.fyb });
   toWidget({ type: 'window', align: W().align });
-  if (!appMode && widget && !widget.isDestroyed()) { widget.setIgnoreMouseEvents(true, { forward: true }); interactive = false; }
+  if (!appMode && widget && !widget.isDestroyed()) { widget.setIgnoreMouseEvents(true); interactive = false; }
   place();
 }
 // the widget is the ☰ alone (user 2026-12-01: "작게 보여지는 상태를 기본 상태로 하고 잠금 기능을 없애주세요"), on the side
@@ -983,7 +983,7 @@ function openWidget() {
     webPreferences: { preload: path.join(__dirname, 'widget-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   widget.setAlwaysOnTop(true, 'screen-saver');
-  widget.setIgnoreMouseEvents(true, { forward: true });
+  widget.setIgnoreMouseEvents(true);
   widget.setOpacity(c.opacity || 1);
   widget.loadFile(path.join(__dirname, 'widget.html'));
   // a press on the ☰ (a click, the start of a drag): the host's widget to the front of the widgets
@@ -1003,7 +1003,7 @@ function openWidget() {
     win: widget, zoom: () => zoom,
     hold: () => isDragging() || appMode, onNear: () => {},
     get: () => interactive,
-    set: (on) => { interactive = on; widget.setIgnoreMouseEvents(!on, { forward: true }); },
+    set: (on) => { interactive = on; widget.setIgnoreMouseEvents(!on); },
   });
   dock = dockLib.create({
     win: widget, name: FAKE_GAME ? 'mobingi-addon-test' : DEV_MODE ? 'mobingi-addon-dev' : 'mobingi-addon', title: 'mobingi-addon',
