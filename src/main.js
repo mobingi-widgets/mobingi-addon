@@ -57,6 +57,8 @@ const REAL_APPDATA = require('./services/appdata').realAppData({
   env: process.env.APPDATA, addonAppData: ADDON_APPDATA, dataDir: DATA, known: app.getPath('appData'),
 });
 process.env.APPDATA = ADDON_APPDATA;
+// another host's game broker door (an updater-restarted host inherits the old one's env): never ours, never passed on
+require('./services/gamebroker').scrubEnv();
 
 // an add-on's own updater stays quiet: for the add-ons the release hosts answer "nothing there" (the host updates them
 // from the list - DESIGN §6-6). Only a call from an add-on's code (runtime: by the stack, as for its timers): this
@@ -388,6 +390,9 @@ async function agentAct(cmd, id, opts = {}) {
 }
 const ID = { name: 'id', required: true, doc: '애드온 id (addons의 id)' };
 const hostCommands = () => [
+  { name: 'game.cache', kind: 'read', summary: '게임 조회 중개: 실제 실행 · 캐시 답 · 합침 · 새로 읽기 수, 명령별 · 애드온별, 아낀 비율',
+    returns: 'enabled · since · entries · reads{total,run,cache,merged,fresh} · saved · actions · flushes · last · byCommand · byApp',
+    handler: async () => gameBroker.stats() },
   { name: 'addons', kind: 'read', summary: '애드온 목록: 설치 판 · 최신 판 · 켬/끔 · 실행 중 · 새 판 · 얼리 액세스',
     returns: 'id · name · latest · installed · enabled · running · update · early …', handler: async () => agentAddons() },
   { name: 'addon.check', kind: 'free', summary: '애드온 목록 · 새 판을 GitHub에서 다시 읽기(서명 확인)', args: [{ name: 'id', doc: '이 애드온만 보기(없으면 전부)' }],
@@ -667,6 +672,30 @@ if (services.runtime.orderWidgets) services.runtime.orderWidgets(true, interacte
 // the add-ons' 부팅 시 자동 실행 follows this host's (user 2026-12-01): what they read is whether this host really
 // starts with Windows (registered and not turned off in Windows; a source copy: no) - their button greyed, dim green if so
 if (services.runtime.setHostLogin) services.runtime.setHostLogin(() => autostart.state() === 'on');
+// the game connector's broker (docs/game-broker-design.md, user 2026-12-05): the add-ons in this host share their free
+// reads of MabinogiMobile_CLI.exe - a minimum of 5 s; standalone apps are not touched. MOBINGI_GAME_CACHE=0 = off
+// (development). Tests: MOBINGI_GAME_FAKE_CLI = a JSON file {"<command> [body]": {code, stdout, ms}} answered
+// in-process (an unpackaged copy only), each run appended to <file>.runs.
+function fakeCliExecFile(file) {
+  return (exe, argv, opts, cb) => {
+    const answers = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.appendFileSync(`${file}.runs`, `${argv.join(' ')}\n`);
+    const a = answers[argv.join(' ')] || answers[argv[0]] || { code: 0, stdout: '{}' };
+    setTimeout(() => {
+      const out = Buffer.from(typeof a.stdout === 'string' ? a.stdout : JSON.stringify(a.stdout));
+      if (a.code) { const e = new Error('fake'); e.code = a.code; cb(e, out, Buffer.alloc(0)); } else cb(null, out, Buffer.alloc(0));
+    }, a.ms ?? 30);
+  };
+}
+const gameBroker = require('./services/gamebroker').create({
+  enabled: process.env.MOBINGI_GAME_CACHE !== '0',
+  execFile: !app.isPackaged && process.env.MOBINGI_GAME_FAKE_CLI ? fakeCliExecFile(process.env.MOBINGI_GAME_FAKE_CLI) : undefined,
+  log: (level, msg, detail) => logLine(level, '게임 중개', msg, detail),
+});
+if (gameBroker.enabled) {
+  if (services.runtime.setGameBroker) services.runtime.setGameBroker(gameBroker);
+  gameBroker.start().catch(() => { /* logged; the add-ons' children then call the CLI themselves */ });
+}
 if (services.runtime.setOnQuit) {
   services.runtime.setOnQuit((id) => {
     services.installer.setEnabled(id, false);
@@ -1058,4 +1087,4 @@ module.exports = { list, act, metrics, services, DATA, raise, logRecent: () => a
   // (tests with a made-up game window only: its report - found, minimized, rect)
   fakeGame: (g) => { if (FAKE_GAME) { game = { ...game, ...g }; place(); } }, confirmUi, logUi: () => logUi, uui: () => uui, agent: () => agentCh,
   // (tests with a made-up game: nogame.js's tick - the real run ticks it every second - and what is hidden now)
-  noGameTick: () => { if (FAKE_GAME && noGame) noGame.tick(game.found); }, hidden: () => hiddenNow(), realAppData: () => REAL_APPDATA, agentDir: () => AGENT_DIR };
+  noGameTick: () => { if (FAKE_GAME && noGame) noGame.tick(game.found); }, hidden: () => hiddenNow(), realAppData: () => REAL_APPDATA, agentDir: () => AGENT_DIR, gameBroker: () => gameBroker };

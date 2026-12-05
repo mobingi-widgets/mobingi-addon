@@ -218,6 +218,29 @@ function hookTimers() {
   }
 }
 
+// the game connector's broker (services/gamebroker.js, main.js setGameBroker): an add-on's execFile of the CLI goes to
+// it; every other child process an add-on starts gets the broker's door in ITS env (never this process's own - a host
+// restarted by its updater inherits that: restart-env, 2026-12-03)
+let broker = null;
+function setGameBroker(b) {
+  broker = b;
+  if (b) for (const a of addons.values()) b.declare(a.id, a.gameCache === true);
+}
+
+// args of spawn / execFile / fork (file, [args], [options], [callback]) or exec (command, [options], [callback]) with
+// the broker's env added to the options (made if missing)
+function withBrokerEnv(a, args, hasArgs) {
+  const e = broker && broker.env(a.id);
+  if (!e) return args;
+  const out = [...args];
+  const i = hasArgs && Array.isArray(out[1]) ? 2 : 1;
+  const o = out[i];
+  if (o && typeof o === 'object' && !Array.isArray(o)) out[i] = { ...o, env: { ...(o.env || process.env), ...e } };
+  else if (typeof o === 'function') out.splice(i, 0, { env: { ...process.env, ...e } });
+  else if (o === undefined || o === null) out[i] = { env: { ...process.env, ...e } };
+  return out;
+}
+
 // its own child_process: what it starts is kept with it and killed when it stops
 function scopedChildProcess(a, real) {
   const keep = (cp) => {
@@ -227,8 +250,13 @@ function scopedChildProcess(a, real) {
     }
     return cp;
   };
-  const wrap = (fn) => function (...args) { return keep(fn.apply(real, args)); };
-  return { ...real, spawn: wrap(real.spawn), execFile: wrap(real.execFile), exec: wrap(real.exec), fork: wrap(real.fork) };
+  const wrap = (fn, hasArgs) => function (...args) { return keep(fn.apply(real, withBrokerEnv(a, args, hasArgs))); };
+  const execFile = function (...args) {
+    const viaBroker = broker && broker.intercept(a.id, (...r) => real.execFile(...r), args);
+    if (viaBroker) return keep(viaBroker);
+    return keep(real.execFile(...withBrokerEnv(a, args, true)));
+  };
+  return { ...real, spawn: wrap(real.spawn, true), execFile, exec: wrap(real.exec, false), fork: wrap(real.fork, true) };
 }
 
 function hook() {
@@ -252,8 +280,10 @@ function start({ id, dir, data, main }) {
   const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
   fs.mkdirSync(data, { recursive: true });
   const a = { id, dir: path.resolve(dir), data, version: pkg.version, windows: new Set(), listeners: [], running: true, electron: null, childProcess: null,
-    timers: new Set(), procs: new Set(), appOn: [], screenOn: [], left: null, started: Date.now() };
+    timers: new Set(), procs: new Set(), appOn: [], screenOn: [], left: null, started: Date.now(),
+    gameCache: !!(pkg.mobingi && pkg.mobingi.gameCache === 1) };     // it marks its must-be-fresh reads (gamebroker.js)
   addons.set(id, a);
+  if (broker) broker.declare(id, a.gameCache);
   const entry = path.join(a.dir, main || pkg.main || 'src/main.js');
   try {
     // a fresh load each time (a stopped add-on's modules are dropped from the cache - its timers are not: §4)
@@ -370,11 +400,11 @@ function create({ dirOf, dataOf }) {
       return r;
     },
     async stop(id) { const ok = stop(id); return { ok, left: ok ? state(id).left : null }; },
-    state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin,
+    state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin, setGameBroker,
   };
 }
 
 // -> is a running add-on's code on the current stack? (the host's fetch: an add-on's own updater answered "nothing")
 function fromAddon() { return !!caller(); }
 
-module.exports = { create, start, stop, state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin, _addons: addons };
+module.exports = { create, start, stop, state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin, setGameBroker, _addons: addons };
