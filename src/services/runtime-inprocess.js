@@ -132,6 +132,7 @@ function scopedElectron(a) {
       super(opts);
       this.__addonOpts = opts || {};
       a.windows.add(this);
+      a.lastWindowAt = Date.now();
       this.once('closed', () => a.windows.delete(this));
       if (a.windows.size === 1) this.once('closed', () => { if (!a.windows.size) emit(a, 'window-all-closed'); });
       // the layers (user 2026-12-01): one shown puts the layers above it back in order (the host's restack); a menu
@@ -390,6 +391,25 @@ function quitAddon(a) {
   if (onQuit) onQuit(a.id);
 }
 
+// 애드온 부팅 (user 2026-12-05, services/startqueue.js): -> resolves when the add-on is ready - it has a window and none
+// of its windows is still loading its page, and no new window came for QUIET ms - or it stopped, or ms is up
+const QUIET = 400;
+function whenReady(id, ms = 8000) {
+  const t0 = Date.now();
+  return new Promise((resolve) => {
+    const tick = () => {
+      const a = addons.get(id);
+      if (!a || !a.running) return resolve({ ready: false, why: 'stopped' });
+      const wins = [...a.windows].filter((w) => !w.isDestroyed());
+      const loading = wins.some((w) => { try { return w.webContents.isLoading(); } catch { return false; } });
+      if (wins.length && !loading && Date.now() - (a.lastWindowAt || 0) >= QUIET) return resolve({ ready: true, ms: Date.now() - t0 });
+      if (Date.now() - t0 >= ms) return resolve({ ready: false, why: 'timeout' });
+      setTimeout(tick, 100);
+    };
+    tick();
+  });
+}
+
 // the services/index.js runtime interface
 function create({ dirOf, dataOf }) {
   return {
@@ -400,11 +420,11 @@ function create({ dirOf, dataOf }) {
       return r;
     },
     async stop(id) { const ok = stop(id); return { ok, left: ok ? state(id).left : null }; },
-    state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin, setGameBroker,
+    state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin, setGameBroker, whenReady,
   };
 }
 
 // -> is a running add-on's code on the current stack? (the host's fetch: an add-on's own updater answered "nothing")
 function fromAddon() { return !!caller(); }
 
-module.exports = { create, start, stop, state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin, setGameBroker, _addons: addons };
+module.exports = { create, start, stop, state, stopAll, layers, setLayers, quietly, kindOf, orderWidgets, widgetsOf, setOnQuit, fromAddon, setHostLogin, setGameBroker, whenReady, _addons: addons };

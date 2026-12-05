@@ -13,6 +13,7 @@
 const { app, BrowserWindow, ipcMain, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const catalog = require('./catalog');
 const servicesLib = require('./services');
@@ -101,6 +102,28 @@ async function refreshList() {
 let cfg = {};
 try { cfg = JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch { /* first run */ }
 const saveCfg = (p) => { cfg = { ...cfg, ...p }; fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(CFG, JSON.stringify(cfg, null, 1)); };
+
+// 애드온 부팅 (user 2026-12-05, services/startqueue.js): every add-on start goes through one queue - at most
+// cfg.bootParallel at a time ('auto' = 최적), the next when one before it is ready or BOOT_READY_MS is up. All starts
+// (the host's own start, a restart after an update, 켜기, addon.update all) call services.runtime.start: wrapped once
+// here. MOBINGI_ADDON_BOOT_THREADS: a test's thread count.
+const startQueueLib = require('./services/startqueue');
+const BOOT_READY_MS = Number(process.env.MOBINGI_ADDON_BOOT_READY_MS || 8000);
+const bootThreads = () => Number(process.env.MOBINGI_ADDON_BOOT_THREADS) || os.cpus().length;
+const bootQueue = startQueueLib.create({
+  parallel: () => cfg.bootParallel,
+  threads: bootThreads(),
+  ready: (id, ms) => (services.runtime.whenReady ? services.runtime.whenReady(id, ms) : null),
+  timeoutMs: BOOT_READY_MS,
+  log: (level, id, msg) => logLine(level, id, msg),
+});
+const setBootParallel = (v) => saveCfg({ bootParallel: v === 'auto' ? 'auto' : Math.min(startQueueLib.maxOf(bootThreads()), Math.max(1, Math.floor(Number(v)) || 1)) });
+const bootInfo = () => ({ parallel: cfg.bootParallel === undefined ? 'auto' : cfg.bootParallel, limit: bootQueue.limit(), optimal: startQueueLib.optimal(bootThreads()),
+  max: startQueueLib.maxOf(bootThreads()), threads: bootThreads(), readyMs: BOOT_READY_MS, queue: bootQueue.stats() });
+{
+  const rawStart = services.runtime.start.bind(services.runtime);
+  services.runtime.start = (entry, o) => bootQueue.run(entry.id, () => rawStart(entry, o));
+}
 
 // 부팅 시 자동 실행 (user 2026-12-01; shared/autostart.js, the overlays' rules): only an installed (built) host writes the
 // login item - a source copy (this repository, the live worktree) never does: the switch is greyed, "개발 버전이라 등록 안
@@ -427,6 +450,17 @@ const hostCommands = () => [
   { name: 'addon.purge', kind: 'free', requiresConfirm: true, summary: '삭제한 애드온의 남은 데이터 지우기', args: [ID],
     preview: async (a) => `${a.id}의 남은 데이터(${leftoverOf(a.id) === null ? '없음' : sizeText(leftoverOf(a.id))}) 삭제 — 되돌릴 수 없음`,
     handler: async (a) => { knownId(a.id); return agentAct('purge', a.id); } },
+  { name: 'boot', kind: 'read', summary: '애드온 부팅: 동시에 시작하는 애드온 수(설정 · 실제 값 · 최적 · 고를 수 있는 범위), 큐 상태',
+    returns: 'parallel(auto|n) · limit · optimal · max · threads · readyMs · queue', handler: async () => bootInfo() },
+  { name: 'boot.set', kind: 'free', summary: '애드온 부팅: 동시에 시작하는 애드온 수 바꾸기(다음 시작부터)',
+    args: [{ name: 'parallel', required: true, doc: 'auto(최적) 또는 1 ~ max(boot로 확인)' }],
+    handler: async (a) => {
+      const v = String(a.parallel).trim().toLowerCase();
+      const max = startQueueLib.maxOf(bootThreads());
+      if (v !== 'auto' && !(/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= max)) throw agentLib.fail('bad_args', `auto 또는 1 ~ ${max}`);
+      setBootParallel(v === 'auto' ? 'auto' : Number(v));
+      return bootInfo();
+    } },
 ];
 function startAgent() {
   if (agentCh) return;
@@ -866,6 +900,10 @@ function menuItems() {
   items.push({ type: 'toggle', id: 'early', label: '얼리 액세스 앱 체험하기', on: cfg.early === true,
     tip: '다듬는 중인 앱도 확장 프로그램 목록에 보임\n끄면 설치하지 않은 것만 숨김' });
   items.push({ type: 'stepper', id: 'scale', label: '배율', value: W().scale, unit: '%', ...SCALE, tip: '☰·메뉴·확장 프로그램 창 전체 크기' });
+  // 애드온 부팅 (user 2026-12-05): 0 = 최적 (cfg 'auto')
+  items.push({ type: 'stepper', id: 'boot', label: '애드온 동시 시작', value: cfg.bootParallel === undefined || cfg.bootParallel === 'auto' ? 0 : cfg.bootParallel,
+    min: 0, max: startQueueLib.maxOf(bootThreads()), step: 1, unit: '개', names: { 0: `최적 · ${startQueueLib.optimal(bootThreads())}개` },
+    tip: '호스트를 켤 때 · 업데이트 뒤 한꺼번에 시작하는 애드온 수\n앞 애드온 창이 다 뜨면 다음 것\n적을수록 게임 끊김이 적음' });
   // 개발 모드: the host's own code changed - restarted (the add-ons switched on come back on)
   if (DEV_MODE) items.push({ type: 'item', id: 'host-restart', label: '호스트 다시 시작', tip: '호스트 코드를 고쳤을 때 · 켜 둔 애드온도 다시 켜짐' });
   items.push({ type: 'sep' });
@@ -888,6 +926,7 @@ function menuAct(id, opt) {
     case 'autostart': autostartFail = null; return autostart.set(opt === 'on');
     case 'applog': logFrom = 'game'; logCard(); return false;
     case 'scale': setScale(opt); return true;
+    case 'boot': setBootParallel(Number(opt) >= 1 ? Number(opt) : 'auto'); return true;
     case 'early': { const on = cfg.early !== true; setEarly(on); return !on; }   // (on: the card first - the menu closes; off: at once, stays)
     case 'quit': services.runtime.stopAll(); app.quit(); return false;
     case 'host-restart': if (DEV_MODE) { services.runtime.stopAll(); app.relaunch(); app.exit(0); } return false;
