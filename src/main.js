@@ -1325,7 +1325,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 module.exports = { updSteps: () => updSteps.slice(), updQueue: () => updQueue, list, act, metrics, services, DATA, raise, logRecent: () => appLog().recent(), layers: () => lastStack, widgets: () => lastWidgets, menuItems, menuAct, openSettings, menu: () => ctx,
-  gearItems, gearAct, gearMenu: () => gearMenu, refreshList, installItems, installAct,
+  gearItems, gearAct, gearMenu: () => gearMenu, refreshList, updateAll, installItems, installAct,
   // (tests: the ☰'s position setting, and a message to its page as main would send it)
   setWidget: (p) => { saveW(p); place(); }, toWidget: (o) => toWidget(o), widget: () => widget, settingsWin: () => settings,
   // (tests with a made-up game window only: its report - found, minimized, rect)
