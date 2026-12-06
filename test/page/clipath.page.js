@@ -51,7 +51,7 @@ app.on('window-all-closed', () => {});
   fs.writeFileSync(WRONG, '');
   // the other apps' lookup, when their folders sit beside this app (the workspace); else that part is skipped
   const ws = path.resolve(__dirname, '..', '..', '..', '..', 'mobingi');
-  const others = ['relentless-automation', 'homework-helper', 'weight-widget'].map((a) => path.join(ws, a, 'src', 'findcli.js')).filter((f) => fs.existsSync(f));
+  const others = ['relentless-automation', 'homework-helper', 'weight-widget'].map((a) => [path.join(ws, a, 'src', 'shared', 'findcli.js'), path.join(ws, a, 'src', 'findcli.js')].find((f) => fs.existsSync(f))).filter(Boolean);
   global.__findcli = others;
 
   const DATA = path.join(tmp, 'data');
@@ -81,7 +81,7 @@ app.on('window-all-closed', () => {});
     t.check('...env MOBINGI_HOST_CLI', c.env() === A);
     t.check('...a child process it starts inherits it', (await c.child()) === A, await c.child());
     let f = await c.findcli();
-    t.check(`the other apps' findcli.js (${others.length}: ${others.map((x) => path.basename(path.dirname(path.dirname(x)))).join(' · ')}) answer the host's path`,
+    t.check(`the other apps' findcli.js (${others.length}: ${others.map((x) => path.relative(ws, x).split(path.sep)[0]).join(' · ')}) answer the host's path`,
       others.length === 3 && f.every((x) => x.path === A), JSON.stringify(f));
 
     // a pick from inside the add-on: the host's 커넥터 위치 card (user 2026-12-07) - driven here as a user would
