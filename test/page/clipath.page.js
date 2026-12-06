@@ -3,8 +3,9 @@
 // globalThis.__mobingiHost (contract 1) and env MOBINGI_HOST_CLI (also in a child process it starts); the other apps'
 // own lookup (src/findcli.js of 극악무도한 자동화 · 숙제도우미 · 무게추, when their folders are beside this one) answers the
 // host's path, and a new pick reaches them at once (no restart). The pick from an add-on opens the host's picker (a
-// stand-in dialog - nothing on the screen): another file -> the host's toast, nothing kept. The host ☰: 커넥터 위치 지정…
-// with "지정: <path>", drawn offscreen (a picture). The "CLI" files are empty stand-ins - never run; no game calls.
+// stand-in dialog - nothing on the screen). The host ☰: 커넥터 위치 지정…
+// with "지정: <path>", drawn offscreen (a picture). The pick opens the host's 커넥터 위치 card (user 2026-12-07), driven
+// here: 저장 · 닫기 · Esc · 🔍 찾기 · 자동 감지. The "CLI" files are empty stand-ins - never run; no game calls.
 'use strict';
 
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
@@ -83,31 +84,67 @@ app.on('window-all-closed', () => {});
     t.check(`the other apps' findcli.js (${others.length}: ${others.map((x) => path.basename(path.dirname(path.dirname(x)))).join(' · ')}) answer the host's path`,
       others.length === 3 && f.every((x) => x.path === A), JSON.stringify(f));
 
-    // a pick from inside the add-on: the host's picker
-    answers.push({ canceled: false, filePaths: [B] });
-    const p = await c.pick();
-    t.check('the add-on\'s pick opens the host\'s picker ("MabinogiMobile_CLI.exe 선택") -> { picked: true, path }',
-      p.picked === true && p.path === B && asked.length === 1 && asked[0].title === 'MabinogiMobile_CLI.exe 선택', JSON.stringify([p, asked[0] && asked[0].title]));
+    // a pick from inside the add-on: the host's 커넥터 위치 card (user 2026-12-07) - driven here as a user would
+    const cardWin = () => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && /clicard\.html$/.test(w.webContents.getURL()));
+    const until = async (fn, ms = 4000) => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) return v; await wait(50); } };
+    const page = (code) => cardWin().webContents.executeJavaScript(code);
+    const look = () => page("({ k: document.querySelector('#state .k').textContent, v: document.querySelector('#state .v').textContent, cls: document.getElementById('state').className, box: document.getElementById('in').value, msg: document.getElementById('msg').textContent, save: !document.getElementById('save').disabled })");
+    const type = async (text) => { await page(`(() => { const i = document.getElementById('in'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input')); })()`); await wait(400); return look(); };
+    const press = (id) => page(`document.getElementById('${id}').click()`);
+    const opened = async () => { await until(() => cardWin()); await until(async () => cardWin() && !/searching/.test((await look()).cls)); return look(); };
+
+    let p = c.pick();
+    let L = await opened();
+    t.check('the add-on\'s pick opens the host\'s card - state line "지정 <path>" (the kept one)', L.k === '지정' && L.v === A && /picked/.test(L.cls), JSON.stringify(L));
+    t.check('...one card: a second pick while it is open opens no other', (c.pick(), await wait(200), BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && /clicard\.html$/.test(w.webContents.getURL())).length === 1));
+    L = await type(B);
+    t.check('the exe typed in the box: 저장 on, nothing to say', L.save && !L.msg, JSON.stringify(L));
+    await press('save');
+    let rr = await p;
+    t.check('저장: the card closes, { picked: true, path }', rr.picked === true && rr.path === B && !cardWin(), JSON.stringify(rr));
     t.check('...kept by the host (its settings file)', JSON.parse(fs.readFileSync(path.join(DATA, 'host.json'), 'utf8')).cliPath === B);
     f = await c.findcli();
     t.check('...reaches the running add-on at once - hook, env, the apps\' findcli (no restart)',
       c.hook().path === B && c.env() === B && f.every((x) => x.path === B) && host.services.runtime.state('demo-cli').running, JSON.stringify(f));
     t.check('...and a child process started after it', (await c.child()) === B);
 
-    // another file: the host's toast, nothing kept
-    const toasts = [];
-    const ww = host.widget();
-    if (ww && !ww.isDestroyed()) {
-      const send = ww.webContents.send.bind(ww.webContents);
-      ww.webContents.send = (ch, m, ...rest) => { if (ch === 'feed' && m && m.type === 'update-toast') toasts.push(m.text); return send(ch, m, ...rest); };
-    }
-    answers.push({ canceled: false, filePaths: [WRONG] });
-    const q = await c.pick();
-    t.check('another file: { picked: false }, still B, the host\'s toast "MabinogiMobile_CLI.exe를 골라 주세요"',
-      q.picked === false && c.hook().path === B && toasts.includes('MabinogiMobile_CLI.exe를 골라 주세요'), JSON.stringify([q, toasts]));
-    answers.push({ canceled: true, filePaths: [] });
-    const z = await c.pick();
-    t.check('cancel: { picked: false }, still B', z.picked === false && c.hook().path === B);
+    p = c.pick();
+    await opened();
+    L = await type(WRONG);
+    t.check('another file: "MabinogiMobile_CLI.exe 파일이 아닙니다", red box, no 저장', L.msg === 'MabinogiMobile_CLI.exe 파일이 아닙니다' && !L.save, JSON.stringify(L));
+    L = await type(path.dirname(A));
+    t.check('its folder: taken (the name added) - 저장 on', L.save && !L.msg, JSON.stringify(L));
+    await press('close');
+    rr = await p;
+    t.check('닫기: nothing kept - { picked: false }, still B', rr.picked === false && rr.path === B && c.hook().path === B, JSON.stringify(rr));
+
+    // 🔍 찾기: the OS's picker (a stand-in), from the kept path's folder; its answer goes into the box
+    p = c.pick();
+    await opened();
+    answers.push({ canceled: false, filePaths: [A] });
+    await press('find');
+    await until(async () => (await look()).box === A);
+    L = await look();
+    t.check('🔍 찾기: "MabinogiMobile_CLI.exe 선택", from the kept path\'s folder; the file in the box, 저장 on',
+      asked.length === 1 && asked[0].title === 'MabinogiMobile_CLI.exe 선택' && asked[0].defaultPath === path.dirname(B) && L.box === A && L.save,
+      JSON.stringify([asked[0], L]));
+    cardWin().webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    rr = await p;
+    t.check('Esc: closed, nothing kept', rr.picked === false && c.hook().path === B, JSON.stringify(rr));
+
+    // 자동 감지 (the search without the pick - MOBINGI_CLI here, so it finds A on any PC): found -> the pick dropped
+    process.env.MOBINGI_CLI = A;
+    p = c.pick();
+    await opened();
+    await press('auto');
+    await until(async () => (await look()).k === '자동');
+    L = await look();
+    t.check('자동 감지 found it: "자동 <path>", the host\'s pick dropped at once (hook, env)', L.k === '자동' && L.v === A && c.hook().path === null && c.env() === null, JSON.stringify(L));
+    await press('close');
+    rr = await p;
+    delete process.env.MOBINGI_CLI;
+    t.check('...closed: { picked: true, path: null }', rr.picked === true && rr.path === null, JSON.stringify(rr));
+    host.cliPath.set(B);
 
     // the host ☰
     const items = host.menuItems();

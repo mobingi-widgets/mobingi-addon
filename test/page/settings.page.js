@@ -80,7 +80,9 @@ app.whenReady().then(async () => {
       return { id: c.dataset.id, sec: s && s.dataset.sec, state: c.dataset.state, off: c.classList.contains('off'),
         name: q('.name').textContent, tag: q('.tag') ? q('.tag').textContent : null, warn: q('.warn') ? q('.warn').title : null,
         ver: q('.ver') ? q('.ver').textContent : null, upd: q('.upd') ? q('.upd').textContent : null, summary: q('.l2').textContent,
-        install: q('.btn') ? [q('.btn').textContent, q('.btn').disabled] : null, gear: q('.gear') ? q('.gear').title : null,
+        install: q('.split .btn') ? [q('.split .btn').textContent, q('.split .btn').disabled] : null, gear: q('.gear') ? q('.gear').title : null,
+        updbtn: q('.upbtn') ? [q('.upbtn').textContent, q('.upbtn').disabled] : null,
+        seg: q('.seg') ? [...q('.seg').querySelectorAll('span')].map((x) => x.textContent + (x.classList.contains('on') ? '*' : '')).join('|') + (q('.seg').classList.contains('disabled') ? ' dim' : '') : null,
         job: q('.bar') ? q('.bar').title : null, verified: !!q('.verified') };
     })`);
     const secs = () => js("[...document.querySelectorAll('.sec')].map((s) => s.textContent)");
@@ -117,6 +119,27 @@ app.whenReady().then(async () => {
     t.check('...then under 설치됨 1: 꺼짐 by its name, dimmed, its version, ⚙ (no 설치), no result line',
       JSON.stringify(await secs()) === '["설치됨1","사용 가능1"]' && S.sec === 'installed' && S.state === 'off' && S.off && S.tag === '꺼짐' && /^\d/.test(S.ver) && !S.install && /켜기/.test(S.gear) && !S.warn,
       JSON.stringify([await secs(), S]));
+    t.check('...on the card itself (user 2026-12-07): 끔|켬 with 끔 on, no 업데이트 (none newer); the ⚙ a cog with teeth',
+      S.seg === '끔*|켬' && !S.updbtn && await js("document.querySelector('.app[data-id=\"mangho-scanner\"] .gear svg path').getAttribute('d').startsWith('M6.9 1.5h2.2')"), JSON.stringify(S));
+    // a right-click on the card: the ⚙ menu - the same one (gearMenu: the restack rule knows it), the same items - at the pointer
+    {
+      const pt = await js("(() => { const b = document.querySelector('.app[data-id=\"mangho-scanner\"] .l2').getBoundingClientRect(); return { x: Math.round(b.left + 20), y: Math.round(b.top + b.height / 2) }; })()");
+      const k = settings.getContentBounds().width / await js('innerWidth');
+      for (const type of ['mouseDown', 'mouseUp']) settings.webContents.sendInputEvent({ type, x: Math.round(pt.x * k), y: Math.round(pt.y * k), button: 'right', clickCount: 1 });
+      await wait(600);
+      const mw = host.gearMenu().window();
+      const cb = settings.getContentBounds();
+      const z = settings.webContents.getZoomFactor();
+      const mx = mw ? mw.getBounds().x + 20 * z : null;      // (the menu's left edge: its window less the shadow's room - MENU_MARGIN)
+      t.check('right-click on the card -> the ⚙ menu opens, its left edge at the pointer, the same items as ⚙',
+        host.gearMenu().isOpen() && mw && Math.abs(mx - (cb.x + pt.x * z)) <= 3, JSON.stringify([mw && mw.getBounds(), cb, pt, z, mw && mw.getTitle()]));
+      const marked = () => js("document.querySelector('.app[data-id=\"mangho-scanner\"]').classList.contains('ctx')");
+      t.check('...the card marked while it is open', await marked());
+      await shot('settings-rightclick');
+      host.gearMenu().close();
+      await wait(200);
+      t.check('...and not once it closes', !(await marked()));
+    }
     // ⚙ -> the overlays' shared menu, built for this add-on
     await js(`document.querySelector('.app[data-id="mangho-scanner"] .gear').click()`);
     await wait(500);
@@ -149,7 +172,7 @@ app.whenReady().then(async () => {
     fs.writeFileSync(reg, JSON.stringify(regNow));
     // (a job ends when its result is in: wait for none running)
     const idle = async (id) => { for (let i = 0; i < 80 && host.list().apps.find((x) => x.id === id).job; i += 1) await wait(60); await wait(200); };
-    host.gearAct('mangho-scanner', 'onoff', 'on');                     // (⚙ → 켜기 켬)
+    await js(`document.querySelector('.app[data-id="mangho-scanner"] .seg [data-o="on"]').click()`);   // (the card's 켬)
     await wait(100);
     await idle('mangho-scanner');
     R = await rows();
@@ -161,21 +184,24 @@ app.whenReady().then(async () => {
     GI = host.gearItems('mangho-scanner');
     t.check('...an older version installed: "↑ <new>" in place of its version, 업데이트 → v… in its ⚙, the dot green',
       S.upd === `↑ ${realVersion}` && !S.ver && GI.some((x) => x.id === 'update' && x.label === `업데이트 → v${realVersion}`) && GI[0].dot === 'ok', JSON.stringify([S, GI]));
+    t.check('...on the card: [업데이트] and 끔|켬 with 켬 on', S.updbtn && S.updbtn[0] === '업데이트' && !S.updbtn[1] && S.seg === '끔|켬*', JSON.stringify(S));
     await shot('settings-on');
     await wait(300);
     const dotNow = await widget.webContents.executeJavaScript("[document.getElementById('dot').hidden, document.getElementById('menu').title]");
     t.check('...the widget: a dot on the ☰ (its tooltip says 애드온 업데이트 1), the menu: 확장 프로그램 · 업데이트 1',
       !dotNow[0] && /애드온 업데이트 1/.test(dotNow[1]) && host.menuItems()[1].label === '확장 프로그램 · 업데이트 1', JSON.stringify([dotNow, host.menuItems()[1]]));
     fs.writeFileSync(path.join(OUT, 'widget-update.png'), (await widget.webContents.capturePage()).toPNG());
-    host.gearAct('mangho-scanner', 'update');
+    await js(`document.querySelector('.app[data-id="mangho-scanner"] .upbtn').click()`);        // (the card's 업데이트)
     await wait(100);
+    S = (await rows()).find((x) => x.id === 'mangho-scanner');
+    t.check('...updating: no [업데이트], 끔|켬 dim (the ⚙ menu blocks 켜기 then too)', !S.updbtn && / dim$/.test(S.seg || ''), JSON.stringify(S));
     await idle('mangho-scanner');
     S = (await rows()).find((x) => x.id === 'mangho-scanner');
     t.check('업데이트 -> the list\'s version on the card, still on, the dot gone',
       JSON.parse(fs.readFileSync(reg, 'utf8'))['mangho-scanner'].version === realVersion && S.state === 'on' && S.ver === realVersion && !S.upd
       && (await widget.webContents.executeJavaScript("document.getElementById('dot').hidden")), JSON.stringify(S));
     fs.writeFileSync(path.join(OUT, 'widget-on.png'), (await widget.webContents.capturePage()).toPNG());
-    host.gearAct('mangho-scanner', 'onoff', 'off');
+    await js(`document.querySelector('.app[data-id="mangho-scanner"] .seg [data-o="off"]').click()`);  // (the card's 끔)
     await wait(100);
     await idle('mangho-scanner');
     t.check('켜기 끔 -> 꺼짐 again', (await rows()).find((x) => x.id === 'mangho-scanner').state === 'off');

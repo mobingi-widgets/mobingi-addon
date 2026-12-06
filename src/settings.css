@@ -76,6 +76,20 @@ h1 { font-size: 15px; margin: 0 4px 0 0; }
 .split .btn:first-child { border-radius: 5px 0 0 5px; }
 .split .btn.more { border-radius: 0 5px 5px 0; padding: 1px 5px; }
 .gear { width: 22px; height: 22px; }
+.gear svg { width: 16px; height: 16px; }
+/* on the card (user 2026-12-07): 끔|켬 - the ☰ menu's look (menu.css .seg) - and [업데이트] in the update pill's yellow */
+.seg { flex: none; display: inline-flex; border-radius: 6px; overflow: hidden; border: 1px solid rgba(255,255,255,.16); }
+.seg span { padding: 0 7px; line-height: 18px; font-size: 11px; color: #cfd3da; cursor: pointer; border-left: 1px solid rgba(255,255,255,.12); }
+.seg span:first-child { border-left: 0; }
+.seg span:hover { background: rgba(255,255,255,.12); }
+.seg span.on { background: var(--teal); color: #fff; }
+.seg.disabled { opacity: .4; }
+.seg.disabled span { cursor: default; }
+.seg.disabled span:hover { background: none; }
+.seg.disabled span.on:hover { background: var(--teal); }
+.btn.upbtn { background: var(--yellow); color: #1b1300; font-weight: 700; }
+/* the card whose right-click menu is open */
+.app.ctx, .app.ctx:hover { background: rgba(124,196,255,.10); outline: 1px solid rgba(124,196,255,.35); outline-offset: -1px; }
 
 /* a job in progress: a thin bar in its card */
 .bar { height: 3px; margin-top: 4px; border-radius: 2px; background: rgba(255,255,255,.08); overflow: hidden; }

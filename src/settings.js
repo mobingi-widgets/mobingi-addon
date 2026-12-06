@@ -4,6 +4,8 @@
 //             one line (…)
 //             mobingi-widgets ✓                       ⚙ | 설치
 // ⚙ opens the host's menu for it (the overlays' shared menu, main.js gearItems): 켜기 끔|켬 · 업데이트 → v… · 권한 · 삭제….
+// On the card itself too (user 2026-12-07 - one thought less): [업데이트] (a new version, not in the update queue) · 끔|켬
+// (dim while a job or the queue has it, as the menu's) · ⚙; a right-click anywhere on the card = the ⚙ menu at the pointer.
 // A job in progress: a thin bar in its card. A failure: ⚠ by the name, why in its tooltip. A success says nothing here
 // (the app log keeps it). It talks to the host only (window.host.do) and draws what list() returns, whatever runs
 // behind (stand-ins or real).
@@ -15,7 +17,8 @@ const ICONS = {
   chev: '<path d="M4 6l4 4 4-4"/>',
   warn: '<path d="M8 1.9 14.6 13.6H1.4z"/><path d="M8 6.2v3.6"/><path d="M8 11.7v.1"/>',
   verified: '<path d="M8 1.6l1.6 1.2 2-.1.6 1.9 1.6 1.2-.6 1.9.6 1.9-1.6 1.2-.6 1.9-2-.1L8 14.4l-1.6-1.2-2 .1-.6-1.9-1.6-1.2.6-1.9-.6-1.9 1.6-1.2.6-1.9 2 .1z"/><path d="M5.6 8.1l1.7 1.7 3.2-3.4"/>',
-  gear: '<circle cx="8" cy="8" r="2.1"/><path d="M8 1.6v1.6M8 12.8v1.6M14.4 8h-1.6M3.2 8H1.6M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1M12.5 12.5l-1.1-1.1M4.6 4.6 3.5 3.5"/>',
+  // a cog with teeth (user 2026-12-07, A - the rays before read as a sun)
+  gear: '<path d="M6.9 1.5h2.2l.4 1.9 1.3.6 1.7-1 1.5 1.5-1 1.7.6 1.3 1.9.4v2.2l-1.9.4-.6 1.3 1 1.7-1.5 1.5-1.7-1-1.3.6-.4 1.9H6.9l-.4-1.9-1.3-.6-1.7 1-1.5-1.5 1-1.7-.6-1.3-1.9-.4V6.9l1.9-.4.6-1.3-1-1.7 1.5-1.5 1.7 1 1.3-.6z"/><circle cx="8" cy="8" r="2.2"/>',
 };
 // (fixed shapes from this file - no text from the list goes through innerHTML)
 function icon(n) {
@@ -91,9 +94,10 @@ function iconOf(a) {
 }
 
 let impl = null;
+let ctxOpen = null;        // the add-on whose right-click menu is open
 function card(a) {
   const off = !!a.installed && !a.running;
-  const c = el('div', `app${off ? ' off' : ''}`);
+  const c = el('div', `app${off ? ' off' : ''}${ctxOpen === a.id ? ' ctx' : ''}`);
   c.dataset.id = a.id;
   // (for the tests and for anyone reading the page: what it is, in one word)
   c.dataset.state = !a.installed ? 'available' : a.update ? 'update' : a.running ? 'on' : 'off';
@@ -106,7 +110,7 @@ function card(a) {
   if (off) {
     // (why it is off, when the host knows: "애드온의 종료로 꺼짐", or what 끄기 reclaimed - no result line any more)
     const tag = el('span', 'tag', '꺼짐');
-    tag.title = a.result && a.result.ok && a.result.note ? a.result.note : '⚙에서 켭니다';
+    if (a.result && a.result.ok && a.result.note) tag.title = a.result.note;
     l1.append(tag);
   }
   // a failure: the last job's, else why it cannot be installed (another Electron, a newer host needed)
@@ -132,7 +136,7 @@ function card(a) {
     l1.append(u, x);
   } else if (a.update) {
     const u = el('span', 'upd', `↑ ${a.version}`);
-    u.title = `업데이트 v${a.installed} → v${a.version} · ⚙에서`;
+    u.title = `업데이트 v${a.installed} → v${a.version}`;
     l1.append(u);
   } else l1.append(el('span', 'ver', a.installed || a.version));
   // the list's version a pre-release (the host's 베타 받기 on - user 2026-12-01): a small yellow 베타 after it
@@ -180,6 +184,28 @@ function card(a) {
     sp.append(b, m);
     act.append(sp);
   }
+  // installed: [업데이트] (a new version, not queued, nothing running - the ⚙ menu's 업데이트 → v…) and 끔|켬 (the menu's
+  // 켜기; dim while a job or the queue has it - the menu shows why)
+  if (a.installed) {
+    if (a.update && !busy) {
+      const u = el('button', 'btn upbtn', '업데이트');
+      u.type = 'button';
+      u.dataset.upd = a.id;
+      u.disabled = !a.ok;
+      u.title = a.ok ? `v${a.installed} → v${a.version}` : (a.why || '');
+      u.addEventListener('click', () => window.host.do('card', { id: a.id, pick: 'update' }));
+      act.append(u);
+    }
+    const seg = el('span', `seg${busy ? ' disabled' : ''}`);
+    seg.dataset.onoff = a.id;
+    for (const [o, label] of [['off', '끔'], ['on', '켬']]) {
+      const s = el('span', !!a.running === (o === 'on') ? 'on' : '', label);
+      s.dataset.o = o;
+      s.addEventListener('click', () => { if (!busy && !!a.running !== (o === 'on')) window.host.do('card', { id: a.id, pick: 'onoff', opt: o }); });
+      seg.append(s);
+    }
+    act.append(seg);
+  }
   // ⚙: installed -> its menu; removed with its data kept -> 데이터 지우기 there
   if (a.installed || a.leftover != null) {
     const g = el('button', 'ib gear');
@@ -196,6 +222,20 @@ function card(a) {
     act.append(g);
   }
   l3.append(pub, act);
+  // a right-click on the card: the ⚙ menu at the pointer (a small button is hard to hit - user 2026-12-07)
+  if (a.installed || a.leftover != null) {
+    c.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      // (the card marked while its menu is open - by id: a redraw meanwhile makes a new card)
+      ctxOpen = a.id;
+      c.classList.add('ctx');
+      window.host.do('ctx', { id: a.id, x: e.clientX, y: e.clientY, w: 0, h: 0 }).finally(() => {
+        if (ctxOpen === a.id) ctxOpen = null;
+        const now = document.querySelector(`.app[data-id="${CSS.escape(a.id)}"]`);
+        if (now) now.classList.remove('ctx');
+      });
+    });
+  }
   body.append(l1, l2, l3);
   if (a.job && !queued) {
     const bar = el('div', 'bar');

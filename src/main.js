@@ -107,11 +107,16 @@ const saveCfg = (p) => { cfg = { ...cfg, ...p }; fs.mkdirSync(DATA, { recursive:
 // (cfg.cliPath) and hands it on - globalThis.__mobingiHost.cli + env MOBINGI_HOST_CLI; never runs it itself
 const cliPathLib = require('./services/clipath');
 const cliPath = cliPathLib.create({
-  get: () => cfg.cliPath, save: (file) => saveCfg({ cliPath: file }), dialog,
-  toast: (text) => toWidget({ type: 'update-toast', level: 'warn', sec: 8, text }),
+  get: () => cfg.cliPath, save: (file) => saveCfg({ cliPath: file }), open: () => cliCard.open(),
   log: (level, msg, detail) => logLine(level, '커넥터', msg, detail),
 });
 cliPath.install();
+// the 커넥터 위치 card (user 2026-12-07, shared/clicard.js): the host ☰'s 커넥터 위치 지정… and every add-on's (cli.pick())
+// open this one card - the host's path is the one setting; 자동 감지 looks with shared/findcli.js (finds, never runs)
+const cliCard = require('./shared/clicard').create({
+  get: () => cfg.cliPath || null, set: (file) => cliPath.set(file, '화면'),
+  near: () => gameAnchor(), zoom: () => uiZoom(), title: NAME,
+});
 
 // 애드온 부팅 (user 2026-12-05, services/startqueue.js): every add-on start goes through one queue - at most
 // cfg.bootParallel at a time ('auto' = 최적), the next when one before it is ready or BOOT_READY_MS is up. All starts
@@ -898,7 +903,8 @@ function restackNow() {
   }
   const L = rt.layers ? rt.layers() : { toast: [], dialog: [], menu: [], catcher: [] };
   const card = confirmUi.window();                         // (the 삭제 card: over the settings it was asked from)
-  const mine = [settings, card].filter((w) => w && !w.isDestroyed() && w.isVisible());
+  const cc = cliCard.window();                             // (the 커넥터 위치 card: an add-on may have asked for it)
+  const mine = [settings, card, cc].filter((w) => w && !w.isDestroyed() && w.isVisible());
   const order = [...L.toast, ...mine, ...L.dialog, ...L.menu];
   const hostDialogs = () => { for (const d of [uui, consent, logUi]) if (d && d.keepTop) d.keepTop(); };
   const move = () => {
@@ -909,7 +915,7 @@ function restackNow() {
     for (const w of [...L.dialog, ...L.menu]) { try { if (!w.isDestroyed()) { w.setAlwaysOnTop(true, 'screen-saver'); w.moveTop(); } } catch { /* gone */ } }
   };
   zorder.arrange(move);                  // (recorded; only what is out of place really moves - in quietly)
-  lastStack = order.map((w) => (w === settings ? 'settings' : w === card ? 'confirm' : `${rt.kindOf ? rt.kindOf(w) : '?'}:${w.getTitle()}`));
+  lastStack = order.map((w) => (w === settings ? 'settings' : w === card ? 'confirm' : w === cc ? 'clicard' : `${rt.kindOf ? rt.kindOf(w) : '?'}:${w.getTitle()}`));
   lastWidgets = names;
 }
 if (services.runtime.setLayers) services.runtime.setLayers(restack);
@@ -1215,15 +1221,16 @@ function installAct(id, pick) {
 }
 // the card menus - ⚙ and ▾ - are one menu (one open at a time; restackNow's open-menu check knows it as ⚙)
 let gearMenu = null;
-// r: the ⚙'s (▾'s) rect in the settings window's page (CSS px - DIP times the window's zoom, 배율)
-function openCardMenu(r, build, pick) {
+// r: the ⚙'s (▾'s) rect in the settings window's page (CSS px - DIP times the window's zoom, 배율); left: its left edge
+// at r.x (a right-click on a card - user 2026-12-07: the ⚙ menu at the pointer), else right edges together
+function openCardMenu(r, build, pick, { left = false, onClose } = {}) {
   if (!settings || settings.isDestroyed() || !r) return false;
   if (!gearMenu) gearMenu = ctxLib.create();
   const z = settings.webContents.getZoomFactor();
   const b = settings.getContentBounds();
   const x = b.x + Number(r.x || 0) * z;
   const y = b.y + Number(r.y || 0) * z;
-  gearMenu.open({ anchor: { x: x + Number(r.w || 0) * z, y: y + (Number(r.h || 0) + 2) * z, right: true, top: y - 2 * z }, zoom: z, build, act: pick });
+  gearMenu.open({ anchor: { x: left ? x : x + Number(r.w || 0) * z, y: y + (Number(r.h || 0) + 2) * z, right: !left, top: y - 2 * z }, zoom: z, build, act: pick, onClose });
   return true;
 }
 const openGear = (id, r) => openCardMenu(r, () => gearItems(id), (pick, opt) => gearAct(id, pick, opt));
@@ -1301,6 +1308,14 @@ ipcMain.handle('host', (e, cmd, arg) => {
     return true;
   }
   if (cmd === 'gear') return openGear(String(arg && arg.id), arg);
+  // a right-click on a card (user 2026-12-07): the ⚙ menu - the same one, the same items - at the pointer
+  // (answers when it closes - the card is marked until then)
+  if (cmd === 'ctx') {
+    const id = String(arg && arg.id);
+    return new Promise((resolve) => { if (!openCardMenu(arg, () => gearItems(id), (pick, opt) => gearAct(id, pick, opt), { left: true, onClose: () => resolve(true) })) resolve(false); });
+  }
+  // the card's own 끔|켬 and 업데이트 (user 2026-12-07): what the ⚙ menu's lines do
+  if (cmd === 'card') { const p = String(arg && arg.pick); if (['onoff', 'update'].includes(p)) gearAct(String(arg.id), p, arg.opt); return true; }
   if (cmd === 'install-menu') return openInstallMenu(String(arg && arg.id), arg);
   // 모두 업데이트 (the header button): the list read again, every add-on with a new version into the update queue
   if (cmd === 'update-all') return updateAll('모두 업데이트').then((ids) => ids.length);
@@ -1363,7 +1378,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 module.exports = { updSteps: () => updSteps.slice(), updQueue: () => updQueue, list, act, metrics, services, DATA, raise, logRecent: () => appLog().recent(), layers: () => lastStack, widgets: () => lastWidgets, menuItems, menuAct, openSettings, menu: () => ctx,
-  gearItems, gearAct, gearMenu: () => gearMenu, refreshList, updateAll, installItems, installAct,
+  gearItems, gearAct, cliPath, cliCard, gearMenu: () => gearMenu, refreshList, updateAll, installItems, installAct,
   // (tests: the ☰'s position setting, and a message to its page as main would send it)
   setWidget: (p) => { saveW(p); place(); }, toWidget: (o) => toWidget(o), widget: () => widget, settingsWin: () => settings,
   // (tests with a made-up game window only: its report - found, minimized, rect)
