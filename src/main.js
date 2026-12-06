@@ -10,7 +10,7 @@
 // on while its standalone app runs; no runs/, no paid connector calls; no login item.
 'use strict';
 
-const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, dialog } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -102,6 +102,16 @@ async function refreshList() {
 let cfg = {};
 try { cfg = JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch { /* first run */ }
 const saveCfg = (p) => { cfg = { ...cfg, ...p }; fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(CFG, JSON.stringify(cfg, null, 1)); };
+
+// 커넥터 위치 (user 2026-12-06, services/clipath.js): the host keeps one MabinogiMobile_CLI.exe path for every add-on
+// (cfg.cliPath) and hands it on - globalThis.__mobingiHost.cli + env MOBINGI_HOST_CLI; never runs it itself
+const cliPathLib = require('./services/clipath');
+const cliPath = cliPathLib.create({
+  get: () => cfg.cliPath, save: (file) => saveCfg({ cliPath: file }), dialog,
+  toast: (text) => toWidget({ type: 'update-toast', level: 'warn', sec: 8, text }),
+  log: (level, msg, detail) => logLine(level, '커넥터', msg, detail),
+});
+cliPath.install();
 
 // 애드온 부팅 (user 2026-12-05, services/startqueue.js): every add-on start goes through one queue - at most
 // cfg.bootParallel at a time ('auto' = 최적), the next when one before it is ready or BOOT_READY_MS is up. All starts
@@ -640,6 +650,19 @@ const hostCommands = () => [
   { name: 'addon.purge', kind: 'free', requiresConfirm: true, summary: '삭제한 애드온의 남은 데이터 지우기', args: [ID],
     preview: async (a) => `${a.id}의 남은 데이터(${leftoverOf(a.id) === null ? '없음' : sizeText(leftoverOf(a.id))}) 삭제 — 되돌릴 수 없음`,
     handler: async (a) => { knownId(a.id); return agentAct('purge', a.id); } },
+  { name: 'cli.path', kind: 'read', summary: '커넥터 위치: 호스트에 지정한 MabinogiMobile_CLI.exe 경로(애드온이 MOBINGI_CLI 다음으로 씀)',
+    returns: 'path(없으면 null) · exists', handler: async () => ({ path: cliPath.path(), exists: !!(cliPath.path() && fs.existsSync(cliPath.path())) }) },
+  { name: 'cli.set', kind: 'free', requiresConfirm: true, summary: '커넥터 위치 지정(켜진 애드온에 바로 반영) — none이면 지정 해제',
+    args: [{ name: 'path', required: true, doc: 'MabinogiMobile_CLI.exe의 전체 경로, 또는 none' }],
+    preview: async (a) => ({ from: cliPath.path(), to: String(a.path).trim().toLowerCase() === 'none' ? null : String(a.path) }),
+    handler: async (a, ctx) => {
+      const v = String(a.path).trim();
+      if (v.toLowerCase() === 'none') { cliPath.set(null, ctx && ctx.by); return { path: null }; }
+      if (!cliPathLib.isCliFile(v)) throw agentLib.fail('bad_args', `${cliPathLib.CLI_FILE} 경로가 아닙니다`);
+      if (!fs.existsSync(v)) throw agentLib.fail('bad_args', '그 파일이 없습니다');
+      cliPath.set(v, ctx && ctx.by);
+      return { path: v, exists: true };
+    } },
   { name: 'boot', kind: 'read', summary: '애드온 부팅: 동시에 시작하는 애드온 수(설정 · 실제 값 · 최적 · 고를 수 있는 범위), 큐 상태',
     returns: 'parallel(auto|n) · limit · optimal · max · threads · readyMs · queue', handler: async () => bootInfo() },
   { name: 'boot.set', kind: 'free', summary: '애드온 부팅: 동시에 시작하는 애드온 수 바꾸기(다음 시작부터)',
@@ -1093,6 +1116,7 @@ function menuItems() {
     value: st.running ? `애드온 ${st.running}개 켜짐` : st.installed ? `애드온 ${st.installed}개 · 꺼짐` : '애드온 없음' });
   items.push({ type: 'item', id: 'extensions', label: st.updates ? `확장 프로그램 · 업데이트 ${st.updates}` : '확장 프로그램',
     tip: '애드온 설치 · 업데이트 · 켜기 · 끄기 · 삭제' });
+  items.push({ type: 'item', id: 'cli-pick', label: '커넥터 위치 지정…', tip: cfg.cliPath ? `지정: ${cfg.cliPath}` : '' });
   items.push({ type: 'sep' });
   items.push(...(uui ? uui.menuItems() : []));
   items.push({ type: 'toggle', id: 'early', label: '얼리 액세스 앱 체험하기', on: cfg.early === true,
@@ -1120,6 +1144,7 @@ function menuAct(id, opt) {
   if (id.startsWith('upd-')) { updFrom = 'game'; return uui ? uui.menuAct(id) : false; }
   switch (id) {
     case 'extensions': openSettings(); return false;
+    case 'cli-pick': cliPath.pick(); return false;
     case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: uiZoom(), near: gameAnchor }); return false;
     case 'autostart': autostartFail = null; return autostart.set(opt === 'on');
     case 'applog': logFrom = 'game'; logCard(); return false;

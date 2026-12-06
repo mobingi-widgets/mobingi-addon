@@ -31,6 +31,9 @@
 <img src="docs/img/menu.png" width="300" alt="☰ 메뉴 (예시)">
 
 - **확장 프로그램** — 애드온 설치 · 업데이트 · 켜기 · 끄기 · 삭제 창.
+- **커넥터 위치 지정…** — 게임 폴더의 `MabinogiMobile_CLI.exe`를 골라 모든 애드온이 함께 씀(애드온이 스스로 못 찾을 때). 지정한 경로는 말풍선에 보임 · 바꾸려면 다시 고르기
+  - 켜진 애드온에 바로 반영(다시 시작 없음) · 애드온 ☰의 같은 항목도 이 선택 창을 엶
+  - 애드온이 찾는 순서: 환경 변수 `MOBINGI_CLI` → 여기 지정 → 게임 설치 정보 → 실행 중인 게임 → 기본 위치 → PATH
 - **업데이트** 줄 — 이 앱의 판 · ↻ 지금 확인 · 자동(켤 때와 6시간마다) · 베타 받기(켜면 애드온도 정식 전 시험판까지 — 판 옆에 노란 "베타").
 - **얼리 액세스 앱 체험하기** — 켜면(확인 카드 뒤) 다듬는 중인 앱도 확장 프로그램 목록에 보입니다(판 옆에 "얼리 액세스"). 끄면 설치하지 않은 것만 숨기고, 설치한 것은 그대로 씁니다. 처음엔 꺼져 있습니다.
 - **배율** — 70~150 %.
@@ -76,7 +79,7 @@ mobingi-agent <앱> <명령> [인자] [--json] [--by <에이전트 이름>] [--y
 - 비밀 값은 `@stdin`으로 주면 표준 입력에서 읽음(명령줄에 안 남음).
 - 공용 명령: `info` · `log` · `show` · `hide` · `update.check` · `update.apply`(`--yes`, 앱이 다시 시작 — 새 판의 이용 안내가 바뀌었으면 사람이).
 - 호스트 창구 하나가 켠 애드온을 모두 받음 — `mobingi-agent <애드온 id> <명령>`이 호스트를 거쳐 그 애드온으로. 애드온의 `update.*`는 호스트가 답함.
-- 호스트 명령: `addons` · `addon.check` · `addon.update <id|all> [--wait off]`(대기열에 넣기) · `addon.queue` · `addon.dequeue <id>` · `addon.install <id> [--run off]` · `addon.enable` · `addon.disable` · `addon.remove <id> [--purge on]`(`--yes`) · `addon.purge <id>`(`--yes`) · `boot` · `boot.set --parallel auto|<n>` · `game.cache`(게임 조회 나눠 쓰기 통계) · `game.window`(게임 창 추적 하나로 모으기 상태).
+- 호스트 명령: `addons` · `addon.check` · `addon.update <id|all> [--wait off]`(대기열에 넣기) · `addon.queue` · `addon.dequeue <id>` · `addon.install <id> [--run off]` · `addon.enable` · `addon.disable` · `addon.remove <id> [--purge on]`(`--yes`) · `addon.purge <id>`(`--yes`) · `boot` · `boot.set --parallel auto|<n>` · `game.cache`(게임 조회 나눠 쓰기 통계) · `game.window`(게임 창 추적 하나로 모으기 상태) · `cli.path`(커넥터 위치) · `cli.set --path <경로|none>`(`--yes`).
 - 새로 설치한 애드온의 이용 안내 동의는 사람이 화면에서.
 
 ## 업데이트
