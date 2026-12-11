@@ -5,6 +5,11 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 "Malgun Gothic", sans-serif; }
+/* only the list scrolls (user 2026-12-11): the title row, search · chips and the error line stay put */
+html, body { height: 100%; overflow: hidden; }
+body { display: flex; flex-direction: column; }
+body > header, body > .tools, body > .error { flex: none; }
+#apps { flex: 1; min-height: 0; overflow-y: auto; }
 svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 button { font: inherit; color: inherit; }
 header { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
@@ -36,8 +41,8 @@ h1 { font-size: 15px; margin: 0 4px 0 0; }
 /* nothing matches: one dim mark, the rule in its tooltip */
 .none { display: flex; justify-content: center; padding: 28px 0; color: var(--dim); opacity: .55; font-size: 22px; cursor: default; }
 
-/* the two sections */
-.sec { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 14px 4px; border: 0; background: transparent; cursor: pointer;
+/* the two sections - each title stays at the top of the list while its cards scroll under it (user 2026-12-11) */
+.sec { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 14px 4px; border: 0; background: var(--bg); cursor: pointer;
   font-size: 12px; font-weight: 700; color: var(--dim); letter-spacing: .02em; text-align: left; }
 .sec:hover { color: var(--text); }
 .sec .chev { display: inline-flex; transition: transform .12s; }

@@ -191,15 +191,76 @@ app.whenReady().then(async () => {
     t.check('...the widget: a dot on the ☰ (its tooltip says 애드온 업데이트 1), the menu: 확장 프로그램 · 업데이트 1',
       !dotNow[0] && /애드온 업데이트 1/.test(dotNow[1]) && host.menuItems()[1].label === '확장 프로그램 · 업데이트 1', JSON.stringify([dotNow, host.menuItems()[1]]));
     fs.writeFileSync(path.join(OUT, 'widget-update.png'), (await widget.webContents.capturePage()).toPNG());
+    // only the list scrolls (user 2026-12-11): the window at its least height (420) and the page zoomed so two cards
+    // overflow - the title row and search · chips stay, the list scrolls under a section title stuck at its top
+    const was = { b: settings.getBounds(), z: settings.webContents.getZoomFactor() };
+    settings.setBounds({ ...was.b, height: 420 });
+    settings.webContents.setZoomFactor(was.z * 1.8);
+    await wait(400);
+    const scrollState = () => js(`(() => { const a = document.getElementById('apps'); const r = a.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + 8, r.top + 3); const sec = top && top.closest('.sec');
+      return { st: a.scrollTop, max: a.scrollHeight - a.clientHeight, doc: document.scrollingElement.scrollTop,
+        head: Math.round(document.querySelector('header').getBoundingClientRect().top), q: Math.round(document.getElementById('q').getBoundingClientRect().top),
+        stuck: sec ? sec.dataset.sec : null, bg: sec ? getComputedStyle(sec).backgroundColor : null }; })()`);
+    const before = await scrollState();
+    await js("document.getElementById('apps').scrollTop = 1e6");
+    await wait(200);
+    const down = await scrollState();
+    t.check('narrow window (420 high): the list overflows and scrolls on its own, the page itself does not',
+      before.max > 40 && down.st > 40 && down.doc === 0, JSON.stringify([before, down]));
+    t.check('...the title row and the search box stay where they were', down.head === before.head && down.q === before.q && down.q > 0, JSON.stringify([before, down]));
+    t.check('...a section title stuck at the list\'s top, on an opaque background (no card shows through)',
+      !!down.stuck && /^rgb\(/.test(down.bg), JSON.stringify(down));
+    await shot('settings-scrolled');
     await js(`document.querySelector('.app[data-id="mangho-scanner"] .upbtn').click()`);        // (the card's 업데이트)
     await wait(100);
     S = (await rows()).find((x) => x.id === 'mangho-scanner');
     t.check('...updating: no [업데이트], 끔|켬 dim (the ⚙ menu blocks 켜기 then too)', !S.updbtn && / dim$/.test(S.seg || ''), JSON.stringify(S));
+    const during = [];
+    for (let i = 0; i < 80 && host.list().apps.find((x) => x.id === 'mangho-scanner').job; i += 1) { during.push((await scrollState()).st); await wait(60); }
     await idle('mangho-scanner');
     S = (await rows()).find((x) => x.id === 'mangho-scanner');
     t.check('업데이트 -> the list\'s version on the card, still on, the dot gone',
       JSON.parse(fs.readFileSync(reg, 'utf8'))['mangho-scanner'].version === realVersion && S.state === 'on' && S.ver === realVersion && !S.upd
       && (await widget.webContents.executeJavaScript("document.getElementById('dot').hidden")), JSON.stringify(S));
+    const after = await scrollState();
+    t.check('...the list did not jump back to the top while the bar redrew (nor after)',
+      during.length > 0 && during.every((s) => s > 0) && after.st > 0, JSON.stringify([during, after.st, after.max]));
+    // a right-click on a card in the scrolled list: the ⚙ menu at the pointer still
+    {
+      // (its card brought to the list's bottom edge: the list scrolled, the card in view)
+      await js("document.querySelector('.app[data-id=\"mangho-scanner\"]').scrollIntoView({ block: 'end' }); 0");
+      await wait(150);
+      const st = await js("document.getElementById('apps').scrollTop");
+      const pt = await js("(() => { const b = document.querySelector('.app[data-id=\"mangho-scanner\"] .l2').getBoundingClientRect(); return { x: Math.round(b.left + 20), y: Math.round(b.top + b.height / 2) }; })()");
+      const z = settings.webContents.getZoomFactor();
+      // (where the page saw the click - an injected event's units under a test zoom are not the point here)
+      await js("window.__at = null; document.addEventListener('contextmenu', (e) => { window.__at = { x: e.clientX, y: e.clientY, card: !!e.target.closest('.app[data-id=\"mangho-scanner\"]') }; }, { capture: true, once: true }); 0");
+      for (const type of ['mouseDown', 'mouseUp']) settings.webContents.sendInputEvent({ type, x: Math.round(pt.x * z), y: Math.round(pt.y * z), button: 'right', clickCount: 1 });
+      await wait(600);
+      const at = await js('window.__at');
+      const mw = host.gearMenu().window();
+      const cb = settings.getContentBounds();
+      const margin = mw ? (cb.x + at.x * z) - mw.getBounds().x : null;   // (the menu's shadow room - MENU_MARGIN at its zoom)
+      t.check('...scrolled: a right-click on a card -> the ⚙ menu with its left edge at the pointer (the same shadow room as unscrolled)',
+        st > 0 && host.gearMenu().isOpen() && mw && at && at.card && Math.abs(margin - 20 * z) <= 2, JSON.stringify([st, mw && mw.getBounds(), cb, pt, at, z, margin]));
+      host.gearMenu().close();
+      await wait(200);
+    }
+    // the section titles still fold and unfold while stuck
+    {
+      const fold = () => js("(() => { const s = document.querySelector('.sec[data-sec=\"installed\"]'); s.click(); return null; })()");
+      await fold();
+      await wait(150);
+      const hid = (await rows()).every((r) => r.sec !== 'installed');
+      await fold();
+      await wait(150);
+      t.check('...a section title still folds and unfolds (chev) in the scrolling list', hid && (await rows()).some((r) => r.sec === 'installed'), String(hid));
+    }
+    settings.webContents.setZoomFactor(was.z);
+    settings.setBounds(was.b);
+    await js("document.getElementById('apps').scrollTop = 0");
+    await wait(300);
     fs.writeFileSync(path.join(OUT, 'widget-on.png'), (await widget.webContents.capturePage()).toPNG());
     await js(`document.querySelector('.app[data-id="mangho-scanner"] .seg [data-o="off"]').click()`);  // (the card's 끔)
     await wait(100);
